@@ -1,6 +1,9 @@
 @echo off
+rem release.bat [version]: THUG2-Windows-x64.zip, or with a version (release.bat v1.0.0) THUG2-v1.0.0-Windows-x64.zip
 set "GAME_EXE=THUG2"
 cd /d "%~dp0"
+set "ZIP=%GAME_EXE%-Windows-x64.zip"
+if not "%~1"=="" set "ZIP=%GAME_EXE%-%~1-Windows-x64.zip"
 set "OUT=out\build\release"
 rem the Visual C++ runtime beside the executable, so a fresh Windows install needs nothing more
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -12,7 +15,7 @@ rem the configure step writes where the SDK is
 if not exist "%OUT%\sdk_dir.txt" cmake --preset release >nul || exit /b 1
 if not exist "%OUT%\sdk_dir.txt" echo %OUT%\sdk_dir.txt was not written, update the SDK. && exit /b 1
 set /p SDK=<out\build\release\sdk_dir.txt
-del /q "%GAME_EXE%.zip" 2>nul
+del /q "%ZIP%" 2>nul
 rem an empty assets folder beside the exe, where the game (files or .iso) goes
 rd /s /q "%OUT%\release" 2>nul
 mkdir "%OUT%\release\assets"
@@ -21,4 +24,5 @@ rem exe it starts
 del /q "%OUT%\compiler\*.dll" 2>nul
 for %%f in (msvcp140 vcruntime140) do copy /y "%VCRUNTIME%\%%f.dll" "%OUT%\compiler\" >nul
 rem the compiler folder without its work folder: no game code goes in the zip, the first start builds it
-7z a "%GAME_EXE%.zip" ".\%OUT%\%GAME_EXE%.exe" ".\%OUT%\release\assets" ".\%OUT%\compiler" ".\%OUT%\dxcompiler.dll" ".\%OUT%\dxil.dll" .\README.md "%SDK%\THIRD_PARTY.txt" "%VCRUNTIME%\msvcp140.dll" "%VCRUNTIME%\vcruntime140.dll" "%VCRUNTIME%\vcruntime140_1.dll" -xr!work
+rem recomplauncher.json at the top of the zip, beside the exe: RecompLauncher only reads the one in a release
+7z a "%ZIP%" ".\%OUT%\%GAME_EXE%.exe" .\recomplauncher.json ".\%OUT%\release\assets" ".\%OUT%\compiler" ".\%OUT%\dxcompiler.dll" ".\%OUT%\dxil.dll" .\README.md "%SDK%\THIRD_PARTY.txt" "%VCRUNTIME%\msvcp140.dll" "%VCRUNTIME%\vcruntime140.dll" "%VCRUNTIME%\vcruntime140_1.dll" -xr!work
