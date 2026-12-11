@@ -99,6 +99,9 @@ Any SDL3 controller, or the keyboard (`src/common/keyboard.cpp`):
   pass (`kHdrOutHlsl`) puts SDR white at `hdr_paper_white` nits and stretches luminance above half of white so that
   full white reaches `hdr_peak`. The game renders SDR, so this is an expansion, not native HDR; the HUD is part of
   the frame and is expanded with it. Direct3D 11 and Vulkan ignore the setting.
+- `sdk/runtime/gpu/d3d12.cpp` (local patch to the SDK): compiled shaders are kept in `shader_cache/` beside the
+  exe. The renderer compiles each shader when a draw first needs it (120 shaders, 1.5 s in all, on the way into
+  Training), which stalled frames in every run; now only in the first. Deleting the folder is safe.
 - `sdk/runtime/app` (local patch to the SDK): an `aspect` setting that overrides the automatic 4:3 or 16:9 choice.
 - `sdk/runtime/kernel/files.cpp` (local patch to the SDK): a transfer that succeeds on a handle opened without
   `FILE_SYNCHRONOUS_IO_*` now returns `STATUS_PENDING`, with the status block and event already set. The game's

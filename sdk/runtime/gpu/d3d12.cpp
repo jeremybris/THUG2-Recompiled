@@ -1152,6 +1152,30 @@ ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const
     if (it != blobs_.end()) return it->second.Get();
     ComPtr<ID3DBlob> code;
     ComPtr<ID3DBlob> err;
+    // local patch: compiled shaders are kept on disk (shader_cache beside the exe, one file per source hash), so
+    // only a shader's first use ever stalls a frame on the compiler, not its first use in every run
+    static const std::filesystem::path cache_dir = [] {
+        std::filesystem::path dir = app::ExeDir() / "shader_cache";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        return dir;
+    }();
+    char cache_name[32];
+    snprintf(cache_name, sizeof(cache_name), "%016llX.cso", static_cast<unsigned long long>(hash));
+    std::filesystem::path cache_file = cache_dir / cache_name;
+    if (FILE* f = _wfopen(cache_file.c_str(), L"rb")) {
+        fseek(f, 0, SEEK_END);
+        long size = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (size > 0 && SUCCEEDED(D3DCreateBlob(size_t(size), &code)) &&
+            fread(code->GetBufferPointer(), 1, size_t(size), f) != size_t(size))
+            code.Reset();
+        fclose(f);
+        if (code) {
+            blobs_[hash] = code;
+            return code.Get();
+        }
+    }
     PerfScope perf_compile{g_perf.compile};
     g_perf.shaders++;
     HRESULT hr = D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, entry, profile,
@@ -1161,6 +1185,16 @@ ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const
         LOGE("%s", src.c_str());
         blobs_[hash] = nullptr;
         return nullptr;
+    }
+    // written whole under another name first: a run cut short leaves no half file under the real one
+    std::filesystem::path partial = cache_file;
+    partial += L".tmp";
+    if (FILE* f = _wfopen(partial.c_str(), L"wb")) {
+        bool ok = fwrite(code->GetBufferPointer(), 1, code->GetBufferSize(), f) == code->GetBufferSize();
+        fclose(f);
+        std::error_code ec;
+        if (ok) std::filesystem::rename(partial, cache_file, ec);
+        if (!ok || ec) std::filesystem::remove(partial, ec);
     }
     blobs_[hash] = code;
     return code.Get();
