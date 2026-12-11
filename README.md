@@ -7,6 +7,8 @@ made by statically recompiling the game's `default.xbe` with [Xbox XBE Recomp](h
 > This project contains no game code or assets. You need your own copy of the game: its disc image (`.iso`) or the
 > extracted files. `assets/`, `generated/` and build output are ignored by git and must never be committed.
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 ## Status
 
 Boots, plays the intro movies, reaches the main menu, loads the Training level and gets in-game with keyboard or
@@ -40,6 +42,25 @@ Known problems:
 - Only the path main menu -> Story -> Training has been run. Everything else is untested: other levels, saving,
   create-a-skater, music playback, split screen, System Link.
 
+## RecompLauncher
+
+A release carries `recomplauncher.json`, so [RecompLauncher](https://recomplauncher.com) can set the game up: you
+pick your disc image (`.iso`) or the folder it was extracted to, the launcher runs the one-time build of the game's
+code without a window, and Play starts the game. The settings above also show on the game's page there. Under the
+launcher everything the game writes goes into `recompdata` in the game's folder. This has been tested by running the
+game the way the launcher does, not in RecompLauncher itself, and not on Linux through Proton.
+
+The options it uses work by hand too. Without them nothing changes: the game is looked for in `assets` and
+everything is written beside the exe.
+
+| Option | What it does |
+| --- | --- |
+| `--game <path>` | The game's disc image or extracted folder, instead of the `assets` folder |
+| `--data <folder>` | Where the game writes, instead of beside the exe: `settings.toml`, saves (`hdd`), `logs`, `CrashDumps`, `textures`, the shader cache (`cache/shader_cache`) and the game code built on this PC (`build`). The `RECOMPLAUNCHER_DATA` environment variable does the same |
+| `--prepare` | Builds the game's code without a window, printing `progress <0 to 1> <text>` lines, then exits with 0 once it is built. Needs the game: `--game`, or the `assets` folder |
+
+`--game=<path>` and `--data=<folder>` are read too.
+
 ## Building
 
 Needs Visual Studio 2022 Build Tools (C++), Clang/LLD, CMake, Ninja, Python 3 and Git.
@@ -57,6 +78,9 @@ Needs Visual Studio 2022 Build Tools (C++), Clang/LLD, CMake, Ninja, Python 3 an
    `default.xbe` in it is taken for an incomplete extracted game.
 
 `config/game.toml` is already written; `build.bat` only runs `xbe_symbols` when it is missing.
+
+`release.bat v1.0.0` packs `THUG2-v1.0.0-Windows-x64.zip` (without a version, `THUG2-Windows-x64.zip`): the exe, the
+compiler folder and `recomplauncher.json`, and no game code.
 
 ## Controls
 
@@ -106,6 +130,10 @@ Any SDL3 controller, or the keyboard (`src/common/keyboard.cpp`):
   the usual pace is logged as `slow frame` with what the renderer created in it, so stutters leave a trace in
   `logs/thug2.log`.
 - `sdk/runtime/app` (local patch to the SDK): an `aspect` setting that overrides the automatic 4:3 or 16:9 choice.
+- `sdk/runtime/app`, `sdk/runtime/gpu` (local patch to the SDK): `--game`, `--data` / `RECOMPLAUNCHER_DATA` and
+  `--prepare`, for launchers (see RecompLauncher above). `app::DataDir()` is where the game writes; a build made
+  under a data folder goes to its `build` folder, and its stamp is removed before a build starts, so one cut short
+  never looks finished.
 - `sdk/runtime/kernel/files.cpp` (local patch to the SDK): a transfer that succeeds on a handle opened without
   `FILE_SYNCHRONOUS_IO_*` now returns `STATUS_PENDING`, with the status block and event already set. The game's
   music streamer treats an overlapped `ReadFile` that returns TRUE as the end of the file, which hung every cutscene.
