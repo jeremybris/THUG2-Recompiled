@@ -102,6 +102,9 @@ Any SDL3 controller, or the keyboard (`src/common/keyboard.cpp`):
 - `sdk/runtime/gpu/d3d12.cpp` (local patch to the SDK): compiled shaders are kept in `shader_cache/` beside the
   exe. The renderer compiles each shader when a draw first needs it (120 shaders, 1.5 s in all, on the way into
   Training), which stalled frames in every run; now only in the first. Deleting the folder is safe.
+  A shader's first compile skips optimization, which halves that stall (about 5 ms a shader). A frame well over
+  the usual pace is logged as `slow frame` with what the renderer created in it, so stutters leave a trace in
+  `logs/thug2.log`.
 - `sdk/runtime/app` (local patch to the SDK): an `aspect` setting that overrides the automatic 4:3 or 16:9 choice.
 - `sdk/runtime/kernel/files.cpp` (local patch to the SDK): a transfer that succeeds on a handle opened without
   `FILE_SYNCHRONOUS_IO_*` now returns `STATUS_PENDING`, with the status block and event already set. The game's

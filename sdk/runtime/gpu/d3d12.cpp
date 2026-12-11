@@ -1143,6 +1143,22 @@ void D3D12Backend::Blit(ID3D12Resource* src, DXGI_FORMAT fmt, const float uvrect
     DrawFullScreen(EnsureBlitPipeline(o.rtv, o.over), cb.gpu, slot, si);
 }
 
+// local patch, the slow frame log: what a frame spent compiling, summed until Present reports it
+static double g_slow_compile_ms = 0, g_slow_pso_ms = 0;
+
+// local patch: a blob written whole under another name first, so a run cut short leaves no half file
+static void WriteShaderFile(const std::filesystem::path& file, ID3DBlob* code) {
+    std::filesystem::path partial = file;
+    partial += L".tmp";
+    FILE* f = _wfopen(partial.c_str(), L"wb");
+    if (!f) return;
+    bool ok = fwrite(code->GetBufferPointer(), 1, code->GetBufferSize(), f) == code->GetBufferSize();
+    fclose(f);
+    std::error_code ec;
+    if (ok) std::filesystem::rename(partial, file, ec);
+    if (!ok || ec) std::filesystem::remove(partial, ec);
+}
+
 ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const char* profile, uint64_t& hash) {
     // one source can hold several entry points
     uint64_t profile_seed = Hash(profile, std::strlen(profile));
@@ -1178,24 +1194,25 @@ ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const
     }
     PerfScope perf_compile{g_perf.compile};
     g_perf.shaders++;
+    auto compile_start = PerfClock::now();
+    // local patch: compiled without optimization, which halves the stall of a shader's first use; the driver
+    // optimizes the pipeline it builds from it anyway. Should that fail, with optimization as before.
     HRESULT hr = D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, entry, profile,
-                            D3DCOMPILE_OPTIMIZATION_LEVEL1, 0, &code, &err);
+                            D3DCOMPILE_SKIP_OPTIMIZATION, 0, &code, &err);
+    if (FAILED(hr)) {
+        code.Reset();
+        err.Reset();
+        hr = D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, entry, profile,
+                        D3DCOMPILE_OPTIMIZATION_LEVEL1, 0, &code, &err);
+    }
     if (FAILED(hr)) {
         LOGE("d3d12: %s compile failed: %s", profile, err ? static_cast<const char*>(err->GetBufferPointer()) : "?");
         LOGE("%s", src.c_str());
         blobs_[hash] = nullptr;
         return nullptr;
     }
-    // written whole under another name first: a run cut short leaves no half file under the real one
-    std::filesystem::path partial = cache_file;
-    partial += L".tmp";
-    if (FILE* f = _wfopen(partial.c_str(), L"wb")) {
-        bool ok = fwrite(code->GetBufferPointer(), 1, code->GetBufferSize(), f) == code->GetBufferSize();
-        fclose(f);
-        std::error_code ec;
-        if (ok) std::filesystem::rename(partial, cache_file, ec);
-        if (!ok || ec) std::filesystem::remove(partial, ec);
-    }
+    g_slow_compile_ms += PerfMs(compile_start);
+    WriteShaderFile(cache_file, code.Get());
     blobs_[hash] = code;
     return code.Get();
 }
@@ -1406,7 +1423,9 @@ ID3D12PipelineState* D3D12Backend::EnsurePipeline(const PsoKey& k, ID3DBlob* vs,
     if (k.topo == uint32_t(Topology::Points)) ExpandPoints(d, k.sprite);
     ComPtr<ID3D12PipelineState> pso;
     g_perf.psos++;
+    auto pso_start = PerfClock::now();
     if (FAILED(dev_->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&pso)))) LOGE("d3d12: pipeline creation failed");
+    g_slow_pso_ms += PerfMs(pso_start);
     psos_[h] = pso;
     return pso.Get();
 }
@@ -2548,6 +2567,32 @@ void D3D12Backend::Present(const Surface& front) {
     auto perf_swap = PerfClock::now();
     swap_->Present(vsync ? 1 : 0, !vsync && tearing_ ? DXGI_PRESENT_ALLOW_TEARING : 0);
     g_perf.swap += PerfMs(perf_swap);
+    {
+        // local patch, the slow frame log: a frame well over the recent pace is reported with what the renderer did
+        // in it, so a stutter leaves a trace in the log. Counters are g_perf's, which only a perf run resets.
+        constexpr double kSlowMs = 25.0;    // never reported below this
+        constexpr double kSlowFactor = 2.5;  // times the recent average frame
+        constexpr int kSlowLines = 300;      // per run
+        static auto last = PerfClock::now();
+        static double average = 16.7;
+        static Perf before = g_perf;
+        static int lines = 0;
+        double ms = PerfMs(last), swap_ms = PerfMs(perf_swap);
+        last = PerfClock::now();
+        if (ms > kSlowMs && ms > average * kSlowFactor && lines < kSlowLines) {
+            lines++;
+            auto d = [](uint64_t now, uint64_t then) { return now >= then ? now - then : now; };
+            LOGR("slow frame %.1f ms (usual %.1f): %llu shaders compiled %.1f ms, %llu pipelines %.1f ms, %llu new "
+                 "textures, %llu texture uploads %.2f MB, %llu new targets, %llu draws, present %.1f ms",
+                 ms, average, d(g_perf.shaders, before.shaders), g_slow_compile_ms, d(g_perf.psos, before.psos),
+                 g_slow_pso_ms, d(g_perf.newtex, before.newtex), d(g_perf.texups, before.texups),
+                 double(d(g_perf.texup_bytes, before.texup_bytes)) / 1048576.0, d(g_perf.targets, before.targets),
+                 d(g_perf.draws, before.draws), swap_ms);
+        }
+        average += (std::min(ms, 100.0) - average) * 0.05;
+        before = g_perf;
+        g_slow_compile_ms = g_slow_pso_ms = 0;
+    }
 
     presents_++;
     presents_seen_.store(presents_);
