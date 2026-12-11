@@ -63,6 +63,17 @@ float RenderScale(uint32_t guest_height);
 bool Widescreen();
 
 std::filesystem::path ExeDir();
+// local patch: where the game writes its files (settings, saves, logs, crash dumps, textures, the game code built on
+// this PC): the folder given with --data <folder>, else RECOMPLAUNCHER_DATA (set by RecompLauncher), else beside the
+// exe as before
+std::filesystem::path DataDir();
+bool DataMoved();                  // DataDir is a folder of its own
+std::filesystem::path CacheDir();  // DataDir()/cache once moved (launchers leave it out of save backups), else DataDir()
+// local patch: the value of --name=value or --name value on the command line, empty without it
+std::wstring Argument(const wchar_t* name);
+// local patch: --prepare builds the game code without a window, for a launcher's setup step, and exits
+bool Preparing();
+void Say(const std::string& line);  // a UTF-8 line on stdout and in the log
 // the game in assets (game_files.cpp): its folder and this executable's xbe, from the extracted files or a disc
 // image (.iso), which it mounts as D:; false after telling the player what is missing
 struct GameFiles {
@@ -74,6 +85,9 @@ std::string Sha1(const std::vector<uint8_t>& data);  // lower case hex
 // the recompiled code, <exe>.dll, built from the game in assets when missing or out of date (game_code.cpp) and
 // loaded; false after telling the player why the game cannot start, or when they chose not to start it yet
 bool PrepareGameCode(const GameFiles& game);
+// local patch, --prepare: the same build with "progress <0 to 1> <text>" lines on stdout instead of the window; a
+// failure's reason is the last line. Returns the exit code, 0 once the code is built and current.
+int PrepareOnly(const GameFiles& game);
 int Instance();  // --instance N on the command line, 0 without: a second copy on this PC for system link tests
 void* Window();  // HWND
 // boot splash: GameInfo::splash .bmp or .png beside the exe, up before the game window

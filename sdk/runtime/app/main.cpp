@@ -7,12 +7,14 @@
 #endif
 #include <windows.h>
 #include <dbghelp.h>
+#include <shellapi.h>
 #include <timeapi.h>
 
 #include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cwchar>
+#include <string_view>
 #include <thread>
 
 #include <imgui.h>
@@ -49,7 +51,7 @@ LONG WINAPI WriteCrashDump(EXCEPTION_POINTERS* e) {
         }
         kernel::LogGuestStack(*t->ctx, 256);
     }
-    auto dir = ExeDir() / "CrashDumps";
+    auto dir = DataDir() / "CrashDumps";
     CreateDirectoryW(dir.c_str(), nullptr);
     SYSTEMTIME t;
     GetLocalTime(&t);
@@ -179,6 +181,67 @@ std::filesystem::path ExeDir() {
     return std::filesystem::path(p).parent_path();
 }
 
+// local patch
+std::wstring Argument(const wchar_t* name) {
+    int count = 0;
+    wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &count);
+    std::wstring flag = std::wstring(L"--") + name;
+    std::wstring value;
+    for (int i = 1; argv && i < count && value.empty(); i++) {
+        std::wstring_view arg = argv[i];
+        if (arg == flag && i + 1 < count) value = argv[i + 1];
+        else if (arg.size() > flag.size() && arg.substr(0, flag.size()) == flag && arg[flag.size()] == L'=')
+            value = arg.substr(flag.size() + 1);
+    }
+    LocalFree(argv);
+    return value;
+}
+
+namespace {
+
+// --data, else RECOMPLAUNCHER_DATA; empty without either
+std::filesystem::path PickedDataDir() {
+    static const std::filesystem::path dir = [] {
+        std::wstring picked = Argument(L"data");
+        wchar_t env[1024];
+        DWORD length = picked.empty() ? GetEnvironmentVariableW(L"RECOMPLAUNCHER_DATA", env, DWORD(std::size(env))) : 0;
+        if (length && length < std::size(env)) picked = env;
+        if (picked.empty()) return std::filesystem::path();
+        std::error_code ec;
+        std::filesystem::path path = std::filesystem::absolute(picked, ec);
+        std::filesystem::create_directories(path, ec);
+        return path;
+    }();
+    return dir;
+}
+
+}  // namespace
+
+bool DataMoved() { return !PickedDataDir().empty(); }
+std::filesystem::path DataDir() { return DataMoved() ? PickedDataDir() : ExeDir(); }
+std::filesystem::path CacheDir() { return DataMoved() ? DataDir() / "cache" : DataDir(); }
+
+bool Preparing() {
+    static const bool preparing = [] {
+        int count = 0;
+        wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &count);
+        bool found = false;
+        for (int i = 1; argv && i < count; i++) found |= std::wstring_view(argv[i]) == L"--prepare";
+        LocalFree(argv);
+        return found;
+    }();
+    return preparing;
+}
+
+void Say(const std::string& line) {
+    LOGR("%s", line.c_str());
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!out || out == INVALID_HANDLE_VALUE) return;
+    std::string text = line + "\n";
+    DWORD written = 0;
+    WriteFile(out, text.data(), DWORD(text.size()), &written, nullptr);
+}
+
 int Instance() {
     static const int n = [] {
         const wchar_t* p = std::wcsstr(GetCommandLineW(), L"--instance");
@@ -261,7 +324,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     bool relaunched = std::wcsstr(GetCommandLineW(), L"--relaunched") != nullptr;
     std::string log = app::kGame.log;
     if (app::Instance() > 1) log += "-" + std::to_string(app::Instance());
-    logx::Init((app::ExeDir() / "logs").string(), log, relaunched);
+    if (app::Preparing()) log += "-setup";  // local patch: a setup step keeps the last play's log
+    logx::Init((app::DataDir() / "logs").string(), log, relaunched);
     app::Load();
     if (app::kGame.init) app::kGame.init();
     if (relaunched && !logx::kVerbose) LOGR("Relaunched: %s", IMAGE_XBE);
@@ -269,6 +333,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
     app::GameFiles game;
     if (!app::FindGame(game)) return 1;
+    if (app::Preparing()) {  // local patch
+        int code = app::PrepareOnly(game);
+        logx::Flush();
+        return code;
+    }
     if (!app::PrepareGameCode(game)) return 1;
 
     bool splash = app::OpenSplash(), handover = app::StartHandover();
@@ -304,7 +373,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     std::wstring hdd = app::Instance() > 1 ? L"hdd" + std::to_wstring(app::Instance()) : L"hdd";
     if (app::Instance())
         SetWindowTextW(app::g_hwnd, (std::wstring(app::kGame.title) + L" [" + std::to_wstring(app::Instance()) + L"]").c_str());
-    if (!kernel::Boot(std::move(game.xbe), IMAGE_XBE, game.dir.string(), (app::ExeDir() / hdd).string())) {
+    if (!kernel::Boot(std::move(game.xbe), IMAGE_XBE, game.dir.string(), (app::DataDir() / hdd).string())) {
         MessageBoxW(app::g_hwnd, L"The game failed to start, see the log in the logs folder.", app::kGame.short_title,
                     MB_ICONERROR);
         return 1;

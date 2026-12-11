@@ -124,12 +124,15 @@ std::vector<Image> Images() {
     return images;
 }
 
-fs::path WorkDir(const Image& image) { return CompilerDir() / "work" / image.exe; }
-fs::path CodeDll(const Image& image) { return ExeDir() / (image.exe + L".dll"); }
+// local patch: what the build makes goes to the data folder's build folder once the data folder is one of its own
+// (app::DataMoved); otherwise beside the exe and in the compiler folder as before
+fs::path BuildDir() { return DataMoved() ? DataDir() / "build" : ExeDir(); }
+fs::path WorkDir(const Image& image) { return (DataMoved() ? BuildDir() : CompilerDir()) / "work" / image.exe; }
+fs::path CodeDll(const Image& image) { return BuildDir() / (image.exe + L".dll"); }
 // beside the DLL, so deleting the compiler folder keeps it
-fs::path StampFile(const Image& image) { return ExeDir() / (image.exe + L"_built.txt"); }
+fs::path StampFile(const Image& image) { return BuildDir() / (image.exe + L"_built.txt"); }
 std::wstring Quote(const fs::path& path) { return L"\"" + path.wstring() + L"\""; }
-fs::path CompileLog() { return ExeDir() / "logs" / "compile.log"; }
+fs::path CompileLog() { return DataDir() / "logs" / "compile.log"; }
 
 // keeps the failed step for the message the player sees; false, to return
 bool RecordFailure(const std::wstring& what) {
@@ -419,6 +422,11 @@ bool Link(const Target& target, Processes& run) {
 }
 
 bool Build(std::vector<Target>& targets) {
+    // local patch: the stamp goes before anything is written, so a build cut short never looks finished
+    for (const Target& target : targets) {
+        std::error_code ec;
+        fs::remove(StampFile(*target.image), ec);
+    }
     Processes run;
     if (!Translate(targets, run)) return false;
     std::vector<Job> jobs;
@@ -749,7 +757,79 @@ bool BuildWithWindow(std::vector<Target>& targets) {
     return ok && g_start;
 }
 
+std::string Utf8(const std::wstring& text) {
+    int length = WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(size_t(length), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), out.data(), length, nullptr, nullptr);
+    return out;
+}
+
+// local patch: the window's stage, bar and time left as one "progress <0 to 1> <text>" line
+std::string ProgressLine() {
+    Stage stage = g_progress.stage;
+    float done = stage == Stage::Translating ? 0.01f : stage == Stage::Compiling ? 0.02f + 0.96f * Fraction() : 0.99f;
+    std::wstring text = StageText();
+    if (std::wstring left = TimeLeftText(); !left.empty()) text += L". " + left;
+    char number[16];
+    snprintf(number, sizeof(number), "%.3f", done);
+    return std::string("progress ") + number + " " + Utf8(text);
+}
+
+// local patch: the build on its own thread, its progress printed from this one; a line at least once a minute, so a
+// long file is not taken for a stuck step
+bool BuildPrinting(std::vector<Target>& targets) {
+    SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
+    std::atomic<bool> finished{false};
+    bool ok = false;
+    std::thread worker([&] {
+        ok = Build(targets);
+        finished = true;
+    });
+    std::string last;
+    int64_t last_time = 0;
+    while (!finished) {
+        std::string line = ProgressLine();
+        if (line != last || NowMs() - last_time > 60000) {
+            Say(line);
+            last = line;
+            last_time = NowMs();
+        }
+        Sleep(250);
+    }
+    worker.join();
+    SetThreadExecutionState(ES_CONTINUOUS);
+    if (ok) {
+        Say("progress 1 The game is ready");
+        return true;
+    }
+    if (std::wstring tail = CompileLogTail(); !tail.empty()) Say(Utf8(tail));
+    Say("The full details are in " + Utf8(CompileLog().wstring()));
+    Say(Utf8(L"Preparing the game failed. " + g_failure));  // the reason last: a launcher shows the last lines
+    return false;
+}
+
 }  // namespace
+
+int PrepareOnly(const GameFiles& game) {
+    std::wstring mutex_name = std::wstring(kGame.name) + L"-GameCode";
+    HANDLE lock = CreateMutexW(nullptr, FALSE, mutex_name.c_str());
+    WaitForSingleObject(lock, INFINITE);
+    std::vector<Image> images = Images();
+    std::vector<Target> stale = StaleTargets(game, images);
+    int code = 0;
+    if (stale.empty()) {
+        Say("progress 1 Already built");
+    } else if (std::wstring blocker = Blocker(stale); !blocker.empty()) {
+        Say(Utf8(blocker));
+        code = 1;
+    } else {
+        for (const Target& target : stale) LOGR("Game code: building %ls.dll", target.image->exe.c_str());
+        code = BuildPrinting(stale) ? 0 : 1;
+    }
+    ReleaseMutex(lock);
+    CloseHandle(lock);
+    return code;
+}
 
 bool PrepareGameCode(const GameFiles& game) {
     // one build at a time: a second copy of the game started meanwhile waits for it, then finds the DLL current

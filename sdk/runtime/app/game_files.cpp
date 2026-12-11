@@ -9,6 +9,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cstring>
 #include <cwctype>
 #include <fstream>
 #include <string_view>
@@ -70,11 +71,29 @@ std::string Sha1(const std::vector<uint8_t>& data) {
     return hex;
 }
 
+// local patch: what is wrong with the player's copy, in a message box; under --prepare as the wrong-input line a
+// launcher's setup screen shows beside the file
+static void TellWrongGame(const std::wstring& text, UINT icon) {
+    if (!Preparing()) {
+        MessageBoxW(nullptr, text.c_str(), kGame.short_title, icon);
+        return;
+    }
+    int length = WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string line(size_t(length), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), line.data(), length, nullptr, nullptr);
+    Say("wrong-input game " + line);
+}
+
 bool FindGame(GameFiles& game) {
-    fs::path assets = FindAssets();
-    std::vector<fs::path> isos;
+    // local patch: --game <path> names the game, its folder or its disc image, instead of the assets folder
+    fs::path picked = Argument(L"game");
     std::error_code ec;
-    if (!assets.empty())
+    bool picked_image = !picked.empty() && !fs::is_directory(picked, ec);
+    fs::path assets = picked.empty() ? FindAssets() : picked_image ? picked.parent_path() : picked;
+    std::vector<fs::path> isos;
+    std::wstring problem;  // why the picked copy cannot be used
+    if (picked_image) isos.push_back(picked);
+    else if (!assets.empty())
         for (auto& e : fs::directory_iterator(assets, ec)) {
             std::wstring ext = e.path().extension().wstring();
             std::transform(ext.begin(), ext.end(), ext.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
@@ -104,23 +123,36 @@ bool FindGame(GameFiles& game) {
     };
 
     std::vector<uint8_t> xbe;
-    if (!assets.empty() && ReadHostFile(assets / IMAGE_XBE, xbe) && consider(assets, std::move(xbe), nullptr)) return true;
+    if (!assets.empty() && !picked_image && ReadHostFile(assets / IMAGE_XBE, xbe) && consider(assets, std::move(xbe), nullptr))
+        return true;
     for (const fs::path& iso : isos) {
         auto disc = std::make_unique<kernel::Disc>();
         std::string error;
         if (!disc->Open(iso, error)) {
             LOGW("game: %s: %s", iso.string().c_str(), error.c_str());
+            problem = iso.filename().wstring() + L" could not be read as an Xbox disc image.";
             continue;
         }
         if (!disc->Load(IMAGE_XBE, xbe)) {
             LOGW("game: %s has no %s", iso.string().c_str(), IMAGE_XBE);
+            problem = iso.filename().wstring() + L" has no " + std::wstring(IMAGE_XBE, IMAGE_XBE + std::strlen(IMAGE_XBE)) + L" on it.";
             continue;
         }
         if (consider(iso, std::move(xbe), std::move(disc))) return true;
     }
 
     if (other_name.empty()) {
-        MessageBoxW(nullptr, kGame.missing, kGame.short_title, MB_ICONERROR);
+        if (picked.empty()) {
+            MessageBoxW(nullptr, kGame.missing, kGame.short_title, MB_ICONERROR);
+            return false;
+        }
+        if (problem.empty()) problem = L"That folder has no " + std::wstring(IMAGE_XBE, IMAGE_XBE + std::strlen(IMAGE_XBE)) + L" in it.";
+        TellWrongGame(problem + L" Choose the game's disc image (.iso), or the folder its files were extracted to.", MB_ICONERROR);
+        return false;
+    }
+    if (Preparing()) {  // a setup step never asks: only the release this build was made from is set up
+        TellWrongGame(other_name.filename().wstring() + L" is a different release of the game than this build was made from.",
+                      MB_ICONERROR);
         return false;
     }
     std::wstring text = other_name.filename().wstring() +

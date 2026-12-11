@@ -7,6 +7,7 @@ param(
     [string]$Timeline = "30:shot",
     [string]$ShotPrefix = "shot",
     [int]$LogLines = 40,
+    [string]$GameArgs = "",  # passed to the game, e.g. --game=<path>
     [switch]$Keep
 )
 Add-Type -AssemblyName System.Drawing
@@ -28,7 +29,9 @@ public static class Win {
 $vk = @{ ENTER = 0x0D; SPACE = 0x20; BACK = 0x08; UP = 0x26; DOWN = 0x28; LEFT = 0x25; RIGHT = 0x27; ESC = 0x1B; F3 = 0x72; F9 = 0x78 }
 $events = $Timeline.Split(',') | ForEach-Object { $t, $w = $_.Split(':'); [pscustomobject]@{ T = [double]$t; What = $w } } | Sort-Object T
 
-$p = Start-Process -FilePath (Join-Path $BuildDir 'THUG2.exe') -WorkingDirectory $BuildDir -PassThru
+$start = @{ FilePath = (Join-Path $BuildDir 'THUG2.exe'); WorkingDirectory = $BuildDir; PassThru = $true }
+if ($GameArgs) { $start.ArgumentList = $GameArgs }
+$p = Start-Process @start
 $start = Get-Date
 $n = 0
 foreach ($e in $events) {

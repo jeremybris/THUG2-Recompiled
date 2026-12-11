@@ -1168,10 +1168,10 @@ ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const
     if (it != blobs_.end()) return it->second.Get();
     ComPtr<ID3DBlob> code;
     ComPtr<ID3DBlob> err;
-    // local patch: compiled shaders are kept on disk (shader_cache beside the exe, one file per source hash), so
+    // local patch: compiled shaders are kept on disk (shader_cache in app::CacheDir, one file per source hash), so
     // only a shader's first use ever stalls a frame on the compiler, not its first use in every run
     static const std::filesystem::path cache_dir = [] {
-        std::filesystem::path dir = app::ExeDir() / "shader_cache";
+        std::filesystem::path dir = app::CacheDir() / "shader_cache";
         std::error_code ec;
         std::filesystem::create_directories(dir, ec);
         return dir;
