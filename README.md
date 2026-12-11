@@ -1,0 +1,116 @@
+# Tony Hawk's Underground 2 - XBE Recomp
+
+An unofficial native Windows port of the original Xbox version of Tony Hawk's Underground 2 (title 4156003C, XDK 5849),
+made by statically recompiling the game's `default.xbe` with [Xbox XBE Recomp](https://github.com/TGP482/XboxXBERecomp)
+(copied into `sdk/`, upstream commit in `sdk/UPSTREAM_COMMIT`).
+
+> This project contains no game code or assets. You need your own copy of the game: its disc image (`.iso`) or the
+> extracted files. `assets/`, `generated/` and build output are ignored by git and must never be committed.
+
+## Status
+
+Boots, plays the intro movies, reaches the main menu, loads the Training level and gets in-game with keyboard or
+controller input. Text, HUD and the pause menu draw correctly.
+
+The publisher and studio logos and the intro film are skipped at boot; `skip_intros = false` in `settings.toml`
+beside the exe plays them again.
+
+**Recomp Settings** is a page in the game's own options menus: main menu -> Game Options -> Recomp Settings, and
+pause -> Game Options -> Recomp Settings. A (Space) steps a row to its next value; changes apply at once and are
+saved to `settings.toml`.
+
+| Row | Values |
+| --- | --- |
+| Window | Fullscreen, Borderless, Windowed |
+| Resolution | Desktop, or any mode of the monitor from 640x480 up |
+| Render Scale | 50% to 200% of the output height (the game's 640x480 frame is drawn at this size) |
+| Aspect Ratio | Auto (16:9 on a 3:2 or wider output, else 4:3), 4:3, 16:9; the game widens its view for 16:9 |
+| Frame Limit | 30, 60, 120, Display (the monitor's refresh rate), Off |
+| VSync, Filtering, Audio, Skip Intros | on/off, anisotropy, speaker layout, boot films |
+| HDR | Off, On. HDR10 output; needs Windows HDR switched on for the display and the Direct3D 12 renderer |
+| Paper White | 80 to 500 nits (left/right): how bright SDR white is drawn |
+| Peak Brightness | 400 to 4000 nits (left/right): how bright the strongest highlights get |
+
+Below Recomp Settings, in the same two options menus (main menu and pause menu), **Quit Game** closes the game at
+once, without a confirmation.
+
+Known problems:
+- The game was made to run at 60 fps. Above that its frame timer is corrected so it plays at normal speed
+  (measured at 120 fps), but physics and animation at the smaller time steps have had little play testing.
+- Only the path main menu -> Story -> Training has been run. Everything else is untested: other levels, saving,
+  create-a-skater, music playback, split screen, System Link.
+
+## Building
+
+Needs Visual Studio 2022 Build Tools (C++), Clang/LLD, CMake, Ninja, Python 3 and Git.
+
+1. Put `default.xbe` in `assets/` (`python tools/xiso.py extract <game.iso> assets default.xbe`).
+2. Run `build.bat`, or by hand:
+   ```
+   tools\dev.cmd cmake -S . -B <build dir> -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_FLAGS=-march=x86-64-v2 -DCMAKE_CXX_FLAGS=-march=x86-64-v2
+   tools\dev.cmd cmake --build <build dir>
+   ```
+   Keep the project and build paths short: the dependencies have deep trees and overflow 260 characters otherwise.
+   `-DCMAKE_BUILD_TYPE=Debug` gives a build with verbose logs (`logs/thug2_NNN.log`).
+3. Put the game where the exe finds it: an `assets` folder beside `THUG2.exe` (or up to five folders above) holding
+   either the `.iso` alone, or `default.xbe` with all of the disc's folders. An `assets` folder with only
+   `default.xbe` in it is taken for an incomplete extracted game.
+
+`config/game.toml` is already written; `build.bat` only runs `xbe_symbols` when it is missing.
+
+## Controls
+
+Any SDL3 controller, or the keyboard (`src/common/keyboard.cpp`):
+
+| Keys | Pad | Keys | Pad |
+| --- | --- | --- | --- |
+| Arrows | D-pad | W A S D | Left stick |
+| Space / Num2 | A | I J K L | Right stick |
+| E / Num6 | B | Q / Num4 | X |
+| R / Num8 | Y | Enter / Backspace | Start / Back |
+| Z / Num1, C / Num3 | Triggers | 1 / Num7, 2 / Num9 | White, Black |
+| F, G | Stick clicks | F9 | Log every guest thread's stack |
+
+## What was changed for this game
+
+- `config/game.toml`: `xbe_symbols` found 149 of 243 XDK functions. Added by hand, each with its reason in the file:
+  `BinkWait`, `BinkNextFrame` (the movie hook called a missing symbol), `D3DDevice_BeginPush`, `D3DDevice_EndPush`
+  (the renderer writes raw push buffer commands; unhooked, the library's own code ran against a device the host never
+  filled in), `D3DDevice_SetPalette` (the SDK has no 5849 signature for it; unhooked, P8 textures - fonts and 2D
+  sprites - were decoded without their colours).
+- `src/game/hooks.cpp`: the frame timer (0x1BF8C0) averages the vertical blanks of the last four frames into the
+  frame ratio that scales all movement and clamps it to at least 1.0. Above 60 fps the hook writes the measured
+  frame time instead (float 0x3A0AA8, double 0x3A0AB0); without it the game ran 2x fast at 120 fps.
+- `src/game/hooks.cpp`: `BinkOpen` (0x233EF0) fails once for each boot film while `skip_intros` is on; the game's
+  movie player treats that as a film that has ended.
+- `src/game/recomp_menu.cpp`: the Recomp Settings page. The script file parser (0x3AE00) is hooked; as
+  `gamemenu_options.qb` and `mainmenu_options.qb` go through it, a menu item is added to each and three new scripts
+  are appended, built from the game's own menu scripts. The scripts read and step the values through the script
+  function `PrintMemInfo` (0xA07A0), which the host answers when it is called with `recomp_get`, `recomp_step` or
+  `recomp_ask`. Nothing on the disc is changed. The values are in `src/common/recomp_menu.cpp`.
+- `sdk/runtime/gpu` (local patch to the SDK, all three renderers): nothing outside the skater's shadow map casts
+  a shadow. A shadow sampler's border is the cleared depth, and a pixel at or past the light's far plane stops one
+  depth step short of it (`ShaderHooks::Shadow`). Read literally, the game's border colours and its GREATER test
+  shadowed all ground outside the map (a lit square around the skater) and all ground past the far plane (a long
+  straight edge that followed the skater). What the console does at these limits is inferred from the game looking
+  right there, not measured.
+- `sdk/runtime/gpu/d3d12.cpp`, `pass_hlsl.h`, `sdk/runtime/app` (local patch to the SDK): HDR10 output. With the
+  `hdr` setting on and Windows HDR on, the swap chain is 10-bit BT.2020 PQ; the frame is composed as SDR and one
+  pass (`kHdrOutHlsl`) puts SDR white at `hdr_paper_white` nits and stretches luminance above half of white so that
+  full white reaches `hdr_peak`. The game renders SDR, so this is an expansion, not native HDR; the HUD is part of
+  the frame and is expanded with it. Direct3D 11 and Vulkan ignore the setting.
+- `sdk/runtime/app` (local patch to the SDK): an `aspect` setting that overrides the automatic 4:3 or 16:9 choice.
+- `sdk/runtime/kernel/files.cpp` (local patch to the SDK): a transfer that succeeds on a handle opened without
+  `FILE_SYNCHRONOUS_IO_*` now returns `STATUS_PENDING`, with the status block and event already set. The game's
+  music streamer treats an overlapped `ReadFile` that returns TRUE as the end of the file, which hung every cutscene.
+- `src/common`: keyboard pad, F9 thread dump.
+
+## Tools
+
+- `tools/xiso.py` lists and extracts Xbox disc images.
+- `tools/dev.cmd <command>` runs a command with the toolchain on PATH.
+- `tools/pre.py` lists and extracts the game's `.pre`/`.prx` archives, `tools/qbdump.py` prints a `.qb` script file
+  as text, `tools/cfuncs.py` lists the script functions in `default.xbe` with their addresses.
+- `tools/runtest.ps1` starts a build, plays a timeline of key presses and screenshots, and prints the log.
+- `python sdk/tools/symbols/xbe2pe.py config/game.toml analysis/thug2_flat.exe` writes a flat PE of the game with
+  every known function exported, for a disassembler or decompiler.
