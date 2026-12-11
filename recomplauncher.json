@@ -1,0 +1,183 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Tony Hawk's Underground 2 - XBE Recomp",
+  "repo": "jeremybris/THUG2-Recompiled",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your copy of Tony Hawk's Underground 2 for Xbox (USA, Europe): its disc image (.iso), or the folder it was extracted to, with default.xbe.",
+      "help": "The game reads this copy while it plays, so keep it where it is.",
+      "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }],
+      "check": { "file": "default.xbe", "xdvdfs": "default.xbe" },
+      "dumps": [
+        { "name": "USA, Europe", "size": 7825162240, "crc32": "5a583b51" }
+      ]
+    }
+  ],
+  "start": {
+    "program": ["THUG2.exe"],
+    "args": ["--game={input:game}"]
+  },
+  "prepare": {
+    "program": ["THUG2.exe"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "The game's code, built for this PC from your copy",
+    "done": ["{data}/build/THUG2.dll", "{data}/build/THUG2_built.txt"]
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "d3d11": "11_0" } }
+  },
+  "saves": ["{data}/hdd/E"],
+  "config": [
+    {
+      "id": "main",
+      "format": "toml",
+      "file": [{ "path": "{data}/settings.toml" }]
+    }
+  ],
+  "looks": { "graphics_key": "renderer", "in": "main" },
+  "folders": {
+    "saves": [{ "path": "{data}/hdd/E" }],
+    "logs": [{ "path": "{data}/logs" }],
+    "cache": [{ "path": "{data}/cache" }],
+    "mods": [{ "path": "{data}/textures/replacement" }]
+  },
+  "settings": [
+    {
+      "id": "window", "label": "Window", "group": "Display",
+      "help": "Borderless fills your screen and switches apps quickly. Fullscreen can change the screen's mode. Windowed uses the Resolution as its size.",
+      "choices": [
+        { "label": "Fullscreen", "set": { "display_mode": "'fullscreen'" } },
+        { "label": "Borderless", "set": { "display_mode": "'borderless'" } },
+        { "label": "Windowed", "set": { "display_mode": "'windowed'" } }
+      ],
+      "defaults": { "display_mode": "'borderless'" }
+    },
+    {
+      "id": "resolution", "label": "Resolution", "group": "Display",
+      "help": "Desktop is your screen's own size. The game's Recomp Settings menu lists every mode of your monitor.",
+      "choices": [
+        { "label": "Desktop", "set": { "width": "0", "height": "0" } },
+        { "label": "1280 x 720", "set": { "width": "1280", "height": "720" } },
+        { "label": "1920 x 1080", "set": { "width": "1920", "height": "1080" } },
+        { "label": "2560 x 1440", "set": { "width": "2560", "height": "1440" } },
+        { "label": "3840 x 2160", "set": { "width": "3840", "height": "2160" } }
+      ],
+      "defaults": { "width": "0", "height": "0" }
+    },
+    {
+      "id": "aspect", "label": "Aspect Ratio", "group": "Display",
+      "help": "Auto is 16:9 on a wide screen and 4:3 otherwise. The game widens its view for 16:9.",
+      "choices": [
+        { "label": "Auto", "set": { "aspect": "0" } },
+        { "label": "4:3", "set": { "aspect": "1" } },
+        { "label": "16:9", "set": { "aspect": "2" } }
+      ],
+      "defaults": { "aspect": "0" }
+    },
+    {
+      "id": "frame_limit", "label": "Frame Limit", "group": "Display",
+      "help": "The console ran at 60. Higher rates play at normal speed, but physics and animation have had little testing there.",
+      "choices": [
+        { "label": "30", "set": { "fps_cap": "30" } },
+        { "label": "60", "set": { "fps_cap": "60" } },
+        { "label": "120", "set": { "fps_cap": "120" } },
+        { "label": "Display", "set": { "fps_cap": "1" } },
+        { "label": "Off", "set": { "fps_cap": "0" } }
+      ],
+      "defaults": { "fps_cap": "60" }
+    },
+    {
+      "id": "vsync", "label": "VSync", "group": "Display",
+      "help": "Waits for the screen's refresh, so frames don't tear.",
+      "choices": [
+        { "label": "On", "set": { "vsync": "true" } },
+        { "label": "Off", "set": { "vsync": "false" } }
+      ],
+      "defaults": { "vsync": "true" }
+    },
+    {
+      "id": "render_scale", "label": "Render Scale", "group": "Graphics",
+      "help": "How large the game is drawn, as a share of the output's height. Above 100% smooths edges; below it is faster.",
+      "choices": [
+        { "label": "50%", "set": { "render_percent": "50" } },
+        { "label": "75%", "set": { "render_percent": "75" } },
+        { "label": "100%", "set": { "render_percent": "100" } },
+        { "label": "150%", "set": { "render_percent": "150" } },
+        { "label": "200%", "set": { "render_percent": "200" } }
+      ],
+      "defaults": { "render_percent": "100" }
+    },
+    {
+      "id": "filtering", "label": "Filtering", "group": "Graphics",
+      "help": "Keeps the ground and walls sharp at shallow angles. Game leaves it as the game asks.",
+      "choices": [
+        { "label": "Game", "set": { "anisotropic_filtering": "0" } },
+        { "label": "2x", "set": { "anisotropic_filtering": "2" } },
+        { "label": "4x", "set": { "anisotropic_filtering": "4" } },
+        { "label": "8x", "set": { "anisotropic_filtering": "8" } },
+        { "label": "16x", "set": { "anisotropic_filtering": "16" } }
+      ],
+      "defaults": { "anisotropic_filtering": "0" }
+    },
+    {
+      "id": "hdr", "label": "HDR", "group": "HDR",
+      "help": "HDR10 output. Needs Windows HDR switched on for your screen, and the Direct3D 12 renderer.",
+      "choices": [
+        { "label": "Off", "set": { "hdr": "false" } },
+        { "label": "On", "set": { "hdr": "true" } }
+      ],
+      "defaults": { "hdr": "false" }
+    },
+    {
+      "id": "paper_white", "label": "Paper White", "group": "HDR",
+      "help": "How bright ordinary white is drawn, in nits.",
+      "slider": { "key": "hdr_paper_white", "min": 80, "max": 500, "step": 10, "format": "%.0f" },
+      "defaults": { "hdr_paper_white": "200", "hdr": "false" },
+      "when": { "hdr": "true" }
+    },
+    {
+      "id": "peak_brightness", "label": "Peak Brightness", "group": "HDR",
+      "help": "How bright the strongest highlights get, in nits. Set it to what your screen can show.",
+      "slider": { "key": "hdr_peak", "min": 400, "max": 4000, "step": 100, "format": "%.0f" },
+      "defaults": { "hdr_peak": "1000", "hdr": "false" },
+      "when": { "hdr": "true" }
+    },
+    {
+      "id": "audio", "label": "Audio", "group": "Game",
+      "help": "The speaker layout the game mixes for. Auto follows your PC.",
+      "choices": [
+        { "label": "Auto", "set": { "audio_output": "0" } },
+        { "label": "Stereo", "set": { "audio_output": "1" } },
+        { "label": "Surround", "set": { "audio_output": "2" } },
+        { "label": "Mono", "set": { "audio_output": "3" } }
+      ],
+      "defaults": { "audio_output": "0" }
+    },
+    {
+      "id": "skip_intros", "label": "Skip Intros", "group": "Game",
+      "help": "Skips the publisher and studio logos and the intro film when the game starts.",
+      "choices": [
+        { "label": "On", "set": { "skip_intros": "true" } },
+        { "label": "Off", "set": { "skip_intros": "false" } }
+      ],
+      "defaults": { "skip_intros": "true" }
+    },
+    {
+      "id": "renderer", "label": "Renderer", "group": "Graphics", "advanced": true,
+      "help": "What draws the picture. Direct3D 12 is the game's pick on Windows where it runs, and the only one with HDR. One that fails gives way to the others.",
+      "choices": [
+        { "label": "Direct3D 12", "set": { "renderer": "'d3d12'" } },
+        { "label": "Direct3D 11", "set": { "renderer": "'d3d11'" } },
+        { "label": "Vulkan", "set": { "renderer": "'vulkan'" } }
+      ],
+      "defaults": { "renderer": "'d3d12'" }
+    }
+  ],
+  "actions": [
+    { "id": "mods", "label": "Open Mods Folder", "help": "Images put here replace the game's textures.", "open": "mods" },
+    { "id": "saves", "label": "Saves", "help": "The game's save files, as on the console's hard disk.", "open": "saves" },
+    { "id": "shaders", "label": "Shader cache", "help": "Shaders the game has compiled, so later runs don't stutter. Clearing only helps if graphics look wrong after an update.", "clear": "cache/shader_cache" }
+  ]
+}
