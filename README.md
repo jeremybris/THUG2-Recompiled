@@ -50,6 +50,11 @@ code without a window, and Play starts the game. The settings above also show on
 launcher everything the game writes goes into `recompdata` in the game's folder. This has been tested by running the
 game the way the launcher does, not in RecompLauncher itself, and not on Linux through Proton.
 
+`recomplauncher.json` lists two known copies. The whole disc (7,825,162,240 bytes, CRC-32 `5a583b51`) is Redump's
+"USA, Europe" entry. The trimmed XISO (3,575,709,696 bytes, CRC-32 `da7678dd`) was measured from the image this port
+was made with, which holds the game partition only; it is not a Redump value, and an image trimmed with another tool
+can differ and still work.
+
 The options it uses work by hand too. Without them nothing changes: the game is looked for in `assets` and
 everything is written beside the exe.
 
