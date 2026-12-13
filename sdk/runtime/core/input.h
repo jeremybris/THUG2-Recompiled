@@ -16,5 +16,8 @@ uint16_t HeldOnAnyController();  // face buttons as XINPUT_GAMEPAD_A/B/X/Y masks
 // the controller on that port, then GameInfo::pad
 Pad Poll(int port);
 void Rumble(int port, uint16_t left, uint16_t right);
+#ifndef _WIN32
+void DeviceEvent(bool added, uint32_t id);  // local patch, Linux: a controller was plugged in or out (window thread)
+#endif
 
 }  // namespace input

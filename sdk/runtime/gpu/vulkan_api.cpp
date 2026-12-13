@@ -1,4 +1,7 @@
 #include "gpu/vulkan_api.h"
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
 
 namespace gpu {
 
@@ -11,9 +14,15 @@ VK_DEVICE_FUNCTIONS(VK_DEFINE_FUNCTION)
 
 bool LoadVulkan() {
     // kept to the exit: a renderer swapped in later loads it again
+#ifdef _WIN32
     static HMODULE dll = LoadLibraryW(L"vulkan-1.dll");
     if (!dll) return false;
     auto proc = reinterpret_cast<void*>(GetProcAddress(dll, "vkGetInstanceProcAddr"));
+#else
+    static void* dll = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_GLOBAL);
+    if (!dll) return false;
+    void* proc = dlsym(dll, "vkGetInstanceProcAddr");
+#endif
     vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(proc);
     if (!vkGetInstanceProcAddr) return false;
 #define VK_LOAD_GLOBAL(name) name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(nullptr, #name));

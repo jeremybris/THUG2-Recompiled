@@ -8,6 +8,8 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <sstream>
@@ -43,8 +45,12 @@ std::filesystem::path File() { return DataDir() / kGame.settings; }
 
 // Wine and Proton run Vulkan natively and Direct3D through a translation layer
 Renderer DefaultRenderer() {
+#ifndef _WIN32
+    return Renderer::Vulkan;  // local patch, Linux
+#else
     if (GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) return Renderer::Vulkan;
     return gpu::D3D12Supported() ? Renderer::D3D12 : Renderer::D3D11;
+#endif
 }
 
 Settings& Get() {
@@ -125,7 +131,12 @@ void Save() {
     std::ofstream f(tmp);
     f << Table() << "\n";
     f.close();
+#ifdef _WIN32
     if (f) MoveFileExW(tmp.c_str(), File().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+#else
+    std::error_code ec;
+    if (f) std::filesystem::rename(tmp, File(), ec);
+#endif
 }
 
 void LogSettings() {
@@ -137,6 +148,7 @@ void LogSettings() {
         if (!line.empty()) LOGR("  %s", line.c_str());
 }
 
+#ifdef _WIN32
 Mode Desktop() {
     HMONITOR mon = MonitorFromWindow(static_cast<HWND>(Window()), MONITOR_DEFAULTTOPRIMARY);
     MONITORINFOEXW mi{};
@@ -147,6 +159,7 @@ Mode Desktop() {
         return {dm.dmPelsWidth, dm.dmPelsHeight};
     return {uint32_t(GetSystemMetrics(SM_CXSCREEN)), uint32_t(GetSystemMetrics(SM_CYSCREEN))};
 }
+#endif
 
 Mode Output() {
     const Settings& s = Get();
@@ -156,6 +169,25 @@ Mode Output() {
 
 // Output for every frame: the desktop mode lookup reads the registry, so it runs again only when the resolution
 // setting or the window's monitor changes
+#ifndef _WIN32
+// local patch, Linux: the desktop mode is asked again each second
+Mode CachedOutput() {
+    static std::mutex lock;
+    static Mode mode{};
+    static std::chrono::steady_clock::time_point next{};
+    static uint32_t width = 0, height = 0;
+    const Settings& s = Get();
+    auto now = std::chrono::steady_clock::now();
+    std::lock_guard<std::mutex> guard(lock);
+    if (now >= next || s.width != width || s.height != height || !mode.height) {
+        next = now + std::chrono::seconds(1);
+        width = s.width;
+        height = s.height;
+        mode = Output();
+    }
+    return mode;
+}
+#else
 Mode CachedOutput() {
     struct Key {
         uint32_t width;
@@ -175,6 +207,7 @@ Mode CachedOutput() {
     }
     return mode;
 }
+#endif
 
 // asked per frame and per HUD quad: CachedOutput costs a monitor lookup, the registry only on a change
 bool Widescreen() {

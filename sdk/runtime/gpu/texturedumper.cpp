@@ -7,7 +7,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifdef _WIN32
 #include <wincodec.h>
+#endif
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -16,6 +18,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include <cwctype>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -46,8 +49,10 @@ constexpr uint32_t kDumpDds = 1;      // texture_dump_format
 constexpr size_t kPaletteBytes = 256 * 4;
 constexpr auto kSettle = std::chrono::milliseconds(500);  // files still being copied in
 constexpr uint32_t kWatchRetry = 120;  // presents between tries while the pack folder is missing
+#ifdef _WIN32
 constexpr DWORD kPackChanges = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME |
                                FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE;
+#endif
 
 using Clock = std::chrono::steady_clock;
 
@@ -65,7 +70,11 @@ struct Pack {
     fs::path pack_dir;
     fs::path dump_dir;
     std::unordered_map<uint64_t, fs::path> files;  // by the key in their names; written by Update alone
+#ifdef _WIN32
     HANDLE watch = INVALID_HANDLE_VALUE;           // changes under pack_dir
+#else
+    bool watch = false;                            // local patch, Linux: the folder was there and is listed, once
+#endif
     uint32_t watch_tries = 0;
     std::optional<Clock::time_point> changed;      // the last change seen, not listed yet
     std::once_flag worker;
@@ -83,7 +92,9 @@ Pack g;
 // Worker
 
 void Work() {
+#ifdef _WIN32
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+#endif
     for (;;) {
         std::function<void()> job;
         {
@@ -161,6 +172,13 @@ uint64_t KeyInName(const std::wstring& stem) {
     return 0;
 }
 
+// local patch: a path's extension without regard to case, on either system
+bool HasExtension(const fs::path& p, const wchar_t* extension) {
+    std::wstring have = p.extension().wstring();
+    for (wchar_t& c : have) c = wchar_t(std::towlower(c));
+    return have == extension;
+}
+
 std::string DumpName(uint64_t key, const TextureDesc& d, const char* extension) {
     char name[96];
     std::snprintf(name, sizeof(name), "%ux%u_%016llx_%s.%s", d.width, d.height, static_cast<unsigned long long>(key),
@@ -179,7 +197,7 @@ void ListPack(const fs::path& dir) {
     fs::recursive_directory_iterator it(dir, ec);
     for (; !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
         const fs::path& p = it->path();
-        bool image = _wcsicmp(p.extension().c_str(), L".dds") == 0 || _wcsicmp(p.extension().c_str(), L".png") == 0;
+        bool image = HasExtension(p, L".dds") || HasExtension(p, L".png");
         uint64_t key = image ? KeyInName(p.stem().wstring()) : 0;
         if (key) g.files.emplace(key, p);
     }
@@ -335,6 +353,19 @@ void WriteDds(const fs::path& path, const Image& img) {
     if (!out) LOGE("texture dump: %s not written", Utf8(path).c_str());
 }
 
+#ifndef _WIN32
+// local patch, Linux: no PNG codec here. A pack's PNG images are left out with a line in the log, and a PNG dump
+// is written as DDS instead.
+void WritePng(const fs::path& path, const Image& img) {
+    fs::path dds = path;
+    WriteDds(dds.replace_extension(".dds"), img);
+}
+
+bool ReadPng(const fs::path&, Image&) {
+    LOGE("texture pack: PNG images are not read on Linux, use DDS");
+    return false;
+}
+#else
 // PNG and other WIC files
 
 IWICImagingFactory* Wic() {
@@ -419,6 +450,7 @@ bool ReadPng(const fs::path& path, Image& img) {
     img.levels.push_back(std::move(top));
     return true;
 }
+#endif
 
 // Mipmaps
 
@@ -457,7 +489,7 @@ void AddMipmaps(Image& img) {
 
 void Load(uint64_t key, const fs::path& path, uint32_t revision) {
     Image img;
-    bool dds = _wcsicmp(path.extension().c_str(), L".dds") == 0;
+    bool dds = HasExtension(path, L".dds");
     bool ok = dds ? ReadDds(path, img) : ReadPng(path, img);
     // a BC texture's top level is whole blocks
     if (ok && !Uncompressed(img.format) && ((img.width | img.height) & 3)) ok = false;
@@ -515,6 +547,16 @@ bool LatchSettings() {
 
 // the pack folder's change handle, tried again now and then while the folder is missing; once made the pack is
 // listed at once
+#ifndef _WIN32
+void EnsureWatch() {
+    std::error_code ec;
+    if (g.watch || g.watch_tries++ % kWatchRetry || !fs::is_directory(g.pack_dir, ec)) return;
+    g.watch = true;
+    g.changed = Clock::time_point{};
+}
+
+void NoteFolderChange(Clock::time_point) {}
+#else
 void EnsureWatch() {
     if (g.watch != INVALID_HANDLE_VALUE || g.watch_tries++ % kWatchRetry) return;
     g.watch = FindFirstChangeNotificationW(g.pack_dir.c_str(), TRUE, kPackChanges);
@@ -528,6 +570,7 @@ void NoteFolderChange(Clock::time_point now) {
     FindCloseChangeNotification(g.watch);  // the folder went away
     g.watch = INVALID_HANDLE_VALUE;
 }
+#endif
 
 // lists the pack once its folder is watched, then again once its files changed and settled; true when listed
 bool UpdatePackFiles() {

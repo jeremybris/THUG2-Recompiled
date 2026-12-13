@@ -9,7 +9,12 @@
 #endif
 #include <windows.h>
 #include <d3dcommon.h>
+#ifdef _WIN32
 #include <dxgi1_6.h>
+#else
+#include <dxgicommon.h>
+#include <dxgiformat.h>
+#endif
 
 #include <chrono>
 #include <cstdint>
@@ -308,7 +313,9 @@ void CaptureShaders(CaptureLog& cap, const State& s, const Assembled& a, const D
 void WriteBmp(const CaptureLog& cap, const char* name, const std::vector<uint8_t>& px, uint32_t w, uint32_t h);
 
 // the output showing monitor mon, false when no adapter has it; Windows' SDR brightness there in nits
+#ifdef _WIN32
 bool FindOutput(IDXGIFactory4* factory, HMONITOR mon, DXGI_OUTPUT_DESC1& desc);
 float SdrWhiteNits(HMONITOR mon);
+#endif
 
 }  // namespace gpu

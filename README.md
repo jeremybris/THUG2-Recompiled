@@ -1,6 +1,6 @@
 # Tony Hawk's Underground 2 - XBE Recomp
 
-An unofficial native Windows port of the original Xbox version of Tony Hawk's Underground 2 (title 4156003C, XDK 5849),
+An unofficial native Windows and Linux port of the original Xbox version of Tony Hawk's Underground 2 (title 4156003C, XDK 5849),
 made by statically recompiling the game's `default.xbe` with [Xbox XBE Recomp](https://github.com/TGP482/XboxXBERecomp)
 (copied into `sdk/`, upstream commit in `sdk/UPSTREAM_COMMIT`).
 
@@ -19,7 +19,8 @@ beside the exe plays them again.
 
 **Recomp Settings** is a page in the game's own options menus: main menu -> Game Options -> Recomp Settings, and
 pause -> Game Options -> Recomp Settings. A (Space) steps a row to its next value; changes apply at once and are
-saved to `settings.toml`.
+saved to `settings.toml`. The page scrolls; below the rows, **Default** puts every row back to its value on a
+first run, and **Done** leaves the page.
 
 | Row | Values |
 | --- | --- |
@@ -39,8 +40,33 @@ once, without a confirmation.
 Known problems:
 - The game was made to run at 60 fps. Above that its frame timer is corrected so it plays at normal speed
   (measured at 120 fps), but physics and animation at the smaller time steps have had little play testing.
-- Only the path main menu -> Story -> Training has been run. Everything else is untested: other levels, saving,
-  create-a-skater, music playback, split screen, System Link.
+- Only main menu -> Story -> Training and Free Skate -> Training have been run, and one save made. Everything else
+  is untested: other levels, loading a save, create-a-skater, music playback, split screen, System Link.
+
+## Linux
+
+The Linux build is the same game and runtime with an SDL3 window, Vulkan for the picture and SDL for sound and
+controllers. It needs an x86-64 PC, glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3 and later), a graphics
+driver with Vulkan 1.3, and `clang` with `lld` installed
+(`sudo apt install clang lld`, `sudo dnf install clang lld`, `sudo pacman -S clang lld`): the first start compiles the
+game's code on your PC into `libTHUG2.so`, with the system's clang, behind a small progress window (or as
+`progress` lines with `--prepare`). Later starts go straight to the game.
+
+```
+./THUG2 --game=/path/to/game.iso
+```
+
+or put the `.iso` (or the extracted game) in an `assets` folder beside `THUG2`, as on Windows. Settings, saves
+(`hdd/`), logs and caches are written beside the program, or in the folder `--data=<folder>` names.
+
+Differences from Windows: Vulkan is the only renderer; there is no HDR (the HDR rows do nothing); texture
+replacement reads DDS files only, and dumps textures as DDS; replacement folders are read once at start instead of
+being watched; no boot splash.
+
+Tested on Ubuntu 26.04 under WSL2 with Mesa's software Vulkan (llvmpipe) only: first-run build, main menu, Recomp
+Settings (a live resolution change), Quit Game, saving, and the Training level in Free Skate, with the keyboard.
+Not tested: a real GPU driver (NVIDIA, AMD, Intel), controllers, fullscreen on a real desktop, 5.1 sound, System
+Link, Steam Deck.
 
 ## RecompLauncher
 
@@ -83,6 +109,17 @@ Needs Visual Studio 2022 Build Tools (C++), Clang/LLD, CMake, Ninja, Python 3 an
    `default.xbe` in it is taken for an incomplete extracted game.
 
 `config/game.toml` is already written; `build.bat` only runs `xbe_symbols` when it is missing.
+
+On Linux: clang, lld, CMake, Ninja, Git and the development packages SDL3 builds against (X11, Wayland, PipeWire or
+PulseAudio, ALSA, udev; `build.sh` lists them for Ubuntu). Put `default.xbe` in `assets/`, then run `./build.sh`, or
+`cmake --preset linux && cmake --build out/build/linux`. The program is `out/build/linux/THUG2`.
+`./release.sh v1.0.0` packs `THUG2-v1.0.0-Linux-x64.tar.gz`; a build runs on the glibc of the system that made it and
+newer ones, so releases are made on Ubuntu 22.04 (glibc 2.35); `OUT=<build folder> ./release.sh` packs a build made
+elsewhere.
+
+The Linux pieces of the runtime are in `sdk/runtime/linux/` (window and main loop, audio, first-run build, DXC
+loader, and small stand-ins for the Windows headers the shared code includes); the Windows-only files are left out
+of the Linux build by `sdk/cmake/XbeRecomp.cmake`.
 
 `release.bat v1.0.0` packs `THUG2-v1.0.0-Windows-x64.zip` (without a version, `THUG2-Windows-x64.zip`): the exe, the
 compiler folder and `recomplauncher.json`, and no game code.

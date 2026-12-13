@@ -3,6 +3,7 @@
 
 namespace game {
 
-inline bool skip_intros = true;  // the publisher and studio logos and the intro film at boot
+inline constexpr bool kSkipIntrosDefault = true;
+inline bool skip_intros = kSkipIntrosDefault;  // the publisher and studio logos and the intro film at boot
 
 }  // namespace game

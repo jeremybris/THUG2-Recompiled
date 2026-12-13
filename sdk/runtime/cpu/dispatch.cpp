@@ -4,7 +4,11 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -20,6 +24,7 @@
 #include "kernel/kernel.h"
 #include "xdk/hle.h"
 
+#ifdef _WIN32
 #include <intrin.h>
 
 // the C runtime functions the game code DLL calls, passed on to the DLLs that have them
@@ -40,6 +45,7 @@
 #pragma comment(linker, "/EXPORT:exp2=ucrtbase.exp2")
 #pragma comment(linker, "/EXPORT:ldexp=ucrtbase.ldexp")
 #pragma comment(linker, "/EXPORT:frexp=ucrtbase.frexp")
+#endif
 
 namespace {
 
@@ -66,9 +72,34 @@ constexpr uint32_t kKernelThunkBase = 0xFE000000;
 namespace dispatch {
 
 // the game code DLL and its tables; data comes by name, as the delay loaded imports carry only functions
+#ifndef _WIN32
+// local patch, Linux: the library is opened by path and read by name, as GetProcAddress reads the DLL
+static void* g_library = nullptr;
+static void* GetProcAddress(void* library, const char* name) { return dlsym(library, name); }
+
+// a recompiled body the executable calls (host_imports.cpp)
+X86Func* GameSymbol(const char* name) {
+    auto* f = reinterpret_cast<X86Func*>(g_library ? dlsym(g_library, name) : nullptr);
+    if (!f) {
+        LOGE("the game code has no %s", name);
+        logx::Flush();
+        std::abort();
+    }
+    return f;
+}
+#endif
+
 bool Load(const std::filesystem::path& dll) {
+#ifdef _WIN32
     HMODULE m = LoadLibraryW(dll.c_str());
     if (!m) return false;
+#else
+    void* m = g_library = dlopen(dll.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!m) {
+        LOGE("game code: %s", dlerror());
+        return false;
+    }
+#endif
     g_mappings = reinterpret_cast<const X86FuncMapping*>(GetProcAddress(m, "X86FuncMappings"));
     g_continuations = reinterpret_cast<const uint32_t*>(GetProcAddress(m, "X86Continuations"));
     auto* lo = reinterpret_cast<const uint32_t*>(GetProcAddress(m, "X86CodeBase"));

@@ -11,7 +11,9 @@
 #define VK_NO_PROTOTYPES
 #endif
 #include <vulkan/vulkan.h>
+#ifdef _WIN32
 #include <vulkan/vulkan_win32.h>
+#endif
 
 namespace gpu {
 
@@ -112,6 +114,10 @@ namespace gpu {
     X(vkCmdBeginQuery)               \
     X(vkCmdEndQuery)
 
+#ifndef _WIN32
+// local patch, Linux: SDL makes the surface; the name stays in the lists
+using PFN_vkCreateWin32SurfaceKHR = PFN_vkVoidFunction;
+#endif
 #define VK_DECLARE_FUNCTION(name) extern PFN_##name name;
 extern PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr;
 VK_GLOBAL_FUNCTIONS(VK_DECLARE_FUNCTION)

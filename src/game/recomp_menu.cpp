@@ -81,6 +81,8 @@ struct Qb {
         b.insert(b.end(), s, s + std::strlen(s) + 1);
         return *this;
     }
+    Qb& Float(float v) { Op(kFloat); uint32_t u; std::memcpy(&u, &v, 4); return U32(u); }
+    Qb& Pair(float x, float y) { Op(kPair); uint32_t u[2]; std::memcpy(&u[0], &x, 4); std::memcpy(&u[1], &y, 4); return U32(u[0]).U32(u[1]); }
     Qb& Arg(const char* n) { return Op(kArg).Name(n); }                    // <n>
     Qb& Set(const char* n) { return Name(n).Op(kEquals); }                 // n =
     Qb& Eol() { return Op(kEol); }
@@ -109,7 +111,9 @@ std::vector<uint8_t> MenuScripts() {
     q.If().Name("ScreenElementExists").Set("id").Name("current_menu_anchor");
     q.Call("DestroyScreenElement").Set("id").Name("current_menu_anchor");
     q.EndIf();
-    q.Call("make_new_themed_sub_menu").Set("title").Str("RECOMP SETTINGS");
+    // a scrolling page, as the game's Cheats page is: the rows are more than the screen holds
+    q.Call("make_new_themed_scrolling_menu").Set("title").Str("RECOMP SETTINGS");
+    q.Set("dims").Pair(600, 237).Set("pos").Pair(229, 80).Set("right_bracket_z").Int(1);
     q.Call("create_helper_text").Op(kOpen).Set("helper_text_elements").Op(kArrayOpen);
     for (const char* text : {"\\b7/\\b4 = Select", "\\m1 = Back", "\\m0 = Change", "\\b6/\\b5 = Adjust"})
         q.Op(kOpen).Set("text").Str(text).Op(kClose);
@@ -122,6 +126,7 @@ std::vector<uint8_t> MenuScripts() {
         q.Call("PrintMemInfo").Set("recomp_get").Int(row);
         q.Call("theme_menu_add_item").Op(kOpen).Set("text").Str(recomp::Label(row));
         q.Set("extra_text").Arg("recomp_text").Set("id").Name(id.c_str());
+        q.Name("no_bg").Set("highlight_bar_scale").Pair(2.8f, 0.8f);
         q.Set("pad_choose_script").Name("recomp_step").Set("pad_choose_params").Op(kOpen);
         q.Set("row").Int(row).Set("id").Name(id.c_str()).Set("dir").Int(0).Op(kClose).Op(kClose);
         if (!recomp::Slider(row)) continue;
@@ -133,9 +138,11 @@ std::vector<uint8_t> MenuScripts() {
         }
         q.Op(kArrayClose).Name("replace_handlers").Op(kClose);
     }
+    q.Call("theme_menu_add_item").Set("text").Str("Default").Set("id").Name("recomp_default_item");
+    q.Set("pad_choose_script").Name("recomp_default").Name("no_bg").Set("highlight_bar_scale").Pair(2.8f, 0.8f);
     q.Call("theme_menu_add_item").Set("text").Str("Done").Set("id").Name("menu_done");
-    q.Set("pad_choose_script").Name("recomp_menu_exit").Set("last_menu_item").Int(1);
-    q.Call("finish_themed_sub_menu");
+    q.Set("pad_choose_script").Name("recomp_menu_exit").Name("no_bg").Set("highlight_bar_scale").Pair(2.8f, 0.8f);
+    q.Call("finish_themed_scrolling_menu").Set("bg_width").Int(4).Set("time").Float(0.2f);
     q.Finish();
 
     // a chosen row: the next value, shown in the row's value text; an aspect change sets the game's screen mode
@@ -149,6 +156,21 @@ std::vector<uint8_t> MenuScripts() {
     q.Else();
     q.Call("screen_setup_standard");
     q.EndIf();
+    q.EndIf();
+    q.Finish();
+
+    // Default: every setting as on a first run, each row's value text shown again, the game's screen mode set
+    q.Begin("recomp_default");
+    q.Call("PrintMemInfo").Set("recomp_default").Int(1);
+    for (int row = 0; row < recomp::Rows(); row++) {
+        q.Call("PrintMemInfo").Set("recomp_get").Int(row);
+        q.Call("SetScreenElementProps").Set("id").Op(kOpen).Name(RowId(row).c_str()).Set("child").Int(3).Op(kClose);
+        q.Set("text").Arg("recomp_text");
+    }
+    q.If().Name("PrintMemInfo").Set("recomp_ask").Int(1);
+    q.Call("screen_setup_widescreen");
+    q.Else();
+    q.Call("screen_setup_standard");
     q.EndIf();
     q.Finish();
 
@@ -301,9 +323,18 @@ X86_FUNC(sub_000A07A0) {
             ctx.ecx = ecx;
             return Return(ctx, 1, 0);
         }
+        if (GetInteger(ctx, params, Crc("recomp_default"), value)) {
+            LOGR("recomp menu: Default");
+            recomp::Reset();
+            return Return(ctx, 1, 0);
+        }
         if (GetInteger(ctx, params, Crc("recomp_quit"), value)) {
             LOGR("recomp menu: Quit Game");
+#ifdef _WIN32
             PostMessageW(static_cast<HWND>(app::Window()), WM_CLOSE, 0, 0);
+#else
+            app::Quit();
+#endif
             return Return(ctx, 1, 0);
         }
         if (GetInteger(ctx, params, Crc("recomp_ask"), value)) {

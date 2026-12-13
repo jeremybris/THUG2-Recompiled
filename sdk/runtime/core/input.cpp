@@ -45,6 +45,9 @@ void UpdatePads() {
     uint64_t now = SDL_GetTicks();
     if (!g_sdl || now == last) return;
     last = now;
+#ifndef _WIN32
+    return;  // local patch, Linux: the window thread pumps SDL's events and passes the device notices on (DeviceEvent)
+#endif
     SDL_PumpEvents();
     SDL_Event e;
     while (SDL_PeepEvents(&e, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) == 1) {
@@ -54,6 +57,15 @@ void UpdatePads() {
 }
 
 }  // namespace
+
+#ifndef _WIN32
+void DeviceEvent(bool added, uint32_t id) {
+    std::lock_guard lock(g_lock);
+    if (!g_sdl) return;
+    if (added) AddPad(id);
+    else RemovePad(id);
+}
+#endif
 
 void Init() {
     if (g_sdl) return;  // started already for the game code window

@@ -17,17 +17,18 @@
     }
   ],
   "start": {
-    "program": ["THUG2.exe"],
+    "program": ["THUG2.exe", "THUG2"],
     "args": ["--game={input:game}"]
   },
   "prepare": {
-    "program": ["THUG2.exe"],
+    "program": ["THUG2.exe", "THUG2"],
     "args": ["--prepare", "--game={input:game}"],
     "label": "The game's code, built for this PC from your copy",
-    "done": ["{data}/build/THUG2.dll", "{data}/build/THUG2_built.txt"]
+    "done": ["{data}/build/THUG2_built.txt"]
   },
   "system": {
-    "windows": { "version": "10", "graphics": { "d3d11": "11_0" } }
+    "windows": { "version": "10", "graphics": { "d3d11": "11_0" } },
+    "linux": { "glibc": "2.35", "graphics": { "vulkan": "1.3" } }
   },
   "saves": ["{data}/hdd/E"],
   "config": [
@@ -124,7 +125,7 @@
     },
     {
       "id": "hdr", "label": "HDR", "group": "HDR",
-      "help": "HDR10 output. Needs Windows HDR switched on for your screen, and the Direct3D 12 renderer.",
+      "help": "HDR10 output, on Windows only. Needs Windows HDR switched on for your screen, and the Direct3D 12 renderer.",
       "choices": [
         { "label": "Off", "set": { "hdr": "false" } },
         { "label": "On", "set": { "hdr": "true" } }
@@ -167,7 +168,7 @@
     },
     {
       "id": "renderer", "label": "Renderer", "group": "Graphics", "advanced": true,
-      "help": "What draws the picture. Direct3D 12 is the game's pick on Windows where it runs, and the only one with HDR. One that fails gives way to the others.",
+      "help": "What draws the picture. Direct3D 12 is the game's pick on Windows where it runs, and the only one with HDR. One that fails gives way to the others. On Linux the game always uses Vulkan.",
       "choices": [
         { "label": "Direct3D 12", "set": { "renderer": "'d3d12'" } },
         { "label": "Direct3D 11", "set": { "renderer": "'d3d11'" } },

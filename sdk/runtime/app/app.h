@@ -138,4 +138,19 @@ extern const GameInfo kGame;
 // sleeps out the rest of the frame for the fps cap
 void Pace();
 
+#ifndef _WIN32
+// local patch, Linux (runtime/linux/main.cpp): the window is SDL's, Window() its SDL_Window*
+void WindowPixels(uint32_t& width, uint32_t& height);        // the window's drawable size
+std::vector<const char*> VulkanInstanceExtensions();         // what a surface for the window needs
+bool VulkanSurface(void* instance, void* surface);           // VkInstance, VkSurfaceKHR*
+void UiNewFrame();                                           // ImGui's platform frame, UiLock held
+void Quit();                                                 // closes the game as the window's close button does
+// kind 0 an error, 1 a warning, 2 a yes or no question (true: yes)
+bool MessageBox(const std::wstring& title, const std::wstring& text, int kind = 0);
+std::string Utf8(std::wstring_view text);
+std::wstring Wide(std::string_view text);
+bool KeyDown(int scancode);                                  // SDL_Scancode, while the game window has the keyboard
+std::vector<Mode> DisplayModes();                            // the window's display's modes, each size once
+#endif
+
 }  // namespace app

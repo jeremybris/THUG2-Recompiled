@@ -41,6 +41,11 @@ const uint32_t kAniso[] = {0, 2, 4, 8, 16};
 // the monitor's modes from 640x480 up, each size once, smallest first; {0, 0}, the desktop's own, leads
 std::vector<std::pair<uint32_t, uint32_t>> Modes() {
     std::vector<std::pair<uint32_t, uint32_t>> modes;
+#ifndef _WIN32
+    for (const app::Mode& m : app::DisplayModes())
+        if (m.width >= 640 && m.height >= 480 && std::find(modes.begin(), modes.end(), std::make_pair(m.width, m.height)) == modes.end())
+            modes.push_back({m.width, m.height});
+#else
     MONITORINFOEXW mi{};
     mi.cbSize = sizeof(mi);
     GetMonitorInfoW(MonitorFromWindow(static_cast<HWND>(app::Window()), MONITOR_DEFAULTTOPRIMARY), &mi);
@@ -51,6 +56,7 @@ std::vector<std::pair<uint32_t, uint32_t>> Modes() {
         if (m.first >= 640 && m.second >= 480 && std::find(modes.begin(), modes.end(), m) == modes.end())
             modes.push_back(m);
     }
+#endif
     std::sort(modes.begin(), modes.end());
     modes.insert(modes.begin(), {0, 0});
     return modes;
@@ -148,6 +154,28 @@ void Step(int row, int dir) {
         case kPeakRow: s.hdr_peak = Slide(s.hdr_peak, dir, kPeakMin, kPeakMax, kPeakStep); break;
         default: return;
     }
+    app::Save();
+}
+
+// the rows' settings as a first run has them
+void Reset() {
+    app::Settings& s = app::Get();
+    const app::Settings fresh;
+    s.display_mode = fresh.display_mode;
+    s.width = fresh.width;
+    s.height = fresh.height;
+    s.render_percent = fresh.render_percent;
+    s.aspect = fresh.aspect;
+    s.vsync = fresh.vsync;
+    s.fps_cap = fresh.fps_cap;
+    s.aniso = fresh.aniso;
+    s.audio_output = fresh.audio_output;
+    s.hdr = fresh.hdr;
+    s.hdr_paper = fresh.hdr_paper;
+    s.hdr_peak = fresh.hdr_peak;
+    game::skip_intros = game::kSkipIntrosDefault;
+    audio::SetOutputMode(s.audio_output);
+    app::ApplyDisplay();
     app::Save();
 }
 

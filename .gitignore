@@ -2,6 +2,7 @@
 /out/
 /build/
 *.zip
+*.tar.gz
 *.pdb
 *.exe
 *.obj

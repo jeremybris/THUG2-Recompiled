@@ -6,8 +6,12 @@
 
 #include "kernel/kernel.h"
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <pthread.h>
+#endif
 
 namespace kernel {
 
@@ -77,6 +81,30 @@ void MarkExited(Thread& t, uint32_t code) {
     SignalChanged();
 }
 
+#ifndef _WIN32
+// local patch, Linux
+void NameHostThread(const char* name) {
+    char text[16];
+    std::snprintf(text, sizeof(text), "%s", name);  // 15 characters at most
+    pthread_setname_np(pthread_self(), text);
+}
+
+void Spawn(std::function<void()> fn) {
+    auto* f = new std::function<void()>(std::move(fn));
+    auto entry = [](void* p) -> void* {
+        std::unique_ptr<std::function<void()>> g(static_cast<std::function<void()>*>(p));
+        (*g)();
+        return nullptr;
+    };
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 64u << 20);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_t thread;
+    if (pthread_create(&thread, &attr, entry, f) != 0) delete f;
+    pthread_attr_destroy(&attr);
+}
+#else
 void NameHostThread(const char* name) {
     wchar_t w[64];
     size_t i = 0;
@@ -98,6 +126,7 @@ void Spawn(std::function<void()> fn) {
     HANDLE h = ::CreateThread(nullptr, 64u << 20, entry, f, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
     if (h) ::CloseHandle(h);
 }
+#endif
 
 }  // namespace
 
@@ -185,7 +214,11 @@ void ExitThread(uint32_t code) {
         Unregister(t);
     }
     t_current.reset();
+#ifdef _WIN32
     ::ExitThread(code);
+#else
+    pthread_exit(nullptr);
+#endif
 }
 
 void Resume(Thread& t) {

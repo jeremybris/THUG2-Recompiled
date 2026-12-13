@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <ctime>
 #include <cwchar>
 #include <vector>
 
@@ -745,12 +746,21 @@ void CaptureInputs(CaptureLog& cap, const State& s, const Assembled& a, const Dr
     }
 }
 
+// local patch: a file by its path on either system
+FILE* OpenFile(const std::filesystem::path& path, const char* mode) {
+#ifdef _WIN32
+    return _wfopen(path.c_str(), std::wstring(mode, mode + std::strlen(mode)).c_str());
+#else
+    return fopen(path.c_str(), mode);
+#endif
+}
+
 // each shader once, as translated
 void CaptureShader(CaptureLog& cap, const char* kind, uint64_t key, const std::string& src) {
     if (!cap.shaders.insert(key).second) return;
     char name[48];
     snprintf(name, sizeof(name), "%s_%016llX.hlsl", kind, (unsigned long long)key);
-    if (FILE* f = _wfopen((cap.dir / name).c_str(), L"w")) {
+    if (FILE* f = OpenFile(cap.dir / name, "w")) {
         fwrite(src.data(), 1, src.size(), f);
         fclose(f);
     }
@@ -760,14 +770,21 @@ void CaptureShader(CaptureLog& cap, const char* kind, uint64_t key, const std::s
 }  // namespace
 
 void StartCapture(CaptureLog& cap) {
+    char stamp[32];
+#ifdef _WIN32
     SYSTEMTIME tm;
     GetLocalTime(&tm);
-    char stamp[32];
     snprintf(stamp, sizeof(stamp), "%02u%02u%02u", tm.wHour, tm.wMinute, tm.wSecond);
+#else
+    time_t now = time(nullptr);
+    tm local{};
+    localtime_r(&now, &local);
+    snprintf(stamp, sizeof(stamp), "%02d%02d%02d", local.tm_hour, local.tm_min, local.tm_sec);
+#endif
     std::error_code ec;
     cap.dir = std::filesystem::weakly_canonical(app::DataDir() / diag::CaptureDir() / stamp, ec);
     std::filesystem::create_directories(cap.dir, ec);
-    cap.file = _wfopen((cap.dir / "frame.txt").c_str(), L"w");
+    cap.file = OpenFile(cap.dir / "frame.txt", "w");
     cap.i = cap.rt = 0;
     cap.seen.clear();
     cap.shaders.clear();
@@ -796,7 +813,7 @@ void CaptureShaders(CaptureLog& cap, const State& s, const Assembled& a, const D
 
 // BITMAPFILEHEADER and BITMAPINFOHEADER, top down 32 bit
 void WriteBmp(const CaptureLog& cap, const char* name, const std::vector<uint8_t>& px, uint32_t w, uint32_t h) {
-    FILE* f = _wfopen((cap.dir / (std::string(name) + ".bmp")).c_str(), L"wb");
+    FILE* f = OpenFile(cap.dir / (std::string(name) + ".bmp"), "wb");
     if (!f) return;
     uint8_t hd[kBmpHeaderBytes] = {'B', 'M'};
     auto put = [&](int o, uint32_t v) { std::memcpy(hd + o, &v, 4); };
@@ -816,13 +833,21 @@ void WriteBmp(const CaptureLog& cap, const char* name, const std::vector<uint8_t
 app::Renderer Renderer(app::Renderer setting) { return g_extension ? app::Renderer::D3D12 : setting; }
 
 std::unique_ptr<Backend> CreateRenderer(app::Renderer setting) {
+#ifdef _WIN32
     switch (Renderer(setting)) {
         case app::Renderer::D3D11: return CreateD3D11Backend();
         case app::Renderer::Vulkan: return CreateVulkanBackend();
         default: return CreateBackend();
     }
+#else
+    (void)setting;
+    return CreateVulkanBackend();  // local patch, Linux: the one renderer there
+#endif
 }
 
+#ifndef _WIN32
+bool D3D12Supported() { return false; }
+#else
 bool D3D12Supported() {
     Microsoft::WRL::ComPtr<IDXGIFactory6> f6;
     Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
@@ -884,5 +909,6 @@ float SdrWhiteNits(HMONITOR mon) {
     }
     return kDefaultPaperNits;
 }
+#endif
 
 }  // namespace gpu

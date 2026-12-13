@@ -78,9 +78,13 @@ static void TellWrongGame(const std::wstring& text, UINT icon) {
         MessageBoxW(nullptr, text.c_str(), kGame.short_title, icon);
         return;
     }
+#ifdef _WIN32
     int length = WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr);
     std::string line(size_t(length), '\0');
     WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), line.data(), length, nullptr, nullptr);
+#else
+    std::string line = Utf8(text);
+#endif
     Say("wrong-input game " + line);
 }
 

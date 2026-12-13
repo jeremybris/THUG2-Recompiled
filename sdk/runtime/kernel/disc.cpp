@@ -11,6 +11,10 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace kernel {
 
@@ -44,6 +48,22 @@ std::string Upper(std::string s) {
 
 }  // namespace
 
+#ifndef _WIN32
+// local patch, Linux
+Disc::~Disc() {
+    if (file_ != -1) close(int(file_));
+}
+
+uint32_t Disc::ReadAt(uint64_t at, void* out, uint32_t len) const {
+    uint32_t got = 0;
+    while (got < len) {
+        ssize_t n = pread(int(file_), static_cast<uint8_t*>(out) + got, len - got, off_t(at + got));
+        if (n <= 0) break;
+        got += uint32_t(n);
+    }
+    return got;
+}
+#else
 Disc::~Disc() {
     if (file_ == -1) return;
     CloseHandle(HANDLE(file_));
@@ -61,10 +81,15 @@ uint32_t Disc::ReadAt(uint64_t at, void* out, uint32_t len) const {
     if (!GetOverlappedResult(HANDLE(file_), &o, &got, TRUE)) return 0;
     return got;
 }
+#endif
 
 bool Disc::Open(const std::filesystem::path& path, std::string& error) {
     path_ = path;
+#ifdef _WIN32
     file_ = intptr_t(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr));
+#else
+    file_ = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+#endif
     if (file_ == -1) {
         error = "cannot open the file";
         return false;

@@ -305,6 +305,7 @@ void Pump() {
     for (;;) {
         fd_set set;
         FD_ZERO(&set);
+#ifdef _WIN32
         {
             std::lock_guard<std::mutex> lock(g_lock);
             for (auto& p : g_pending) {
@@ -316,8 +317,25 @@ void Pump() {
             Sleep(1);
             continue;
         }
+        int highest = 0;
+#else
+        int highest = -1;
+        {
+            std::lock_guard<std::mutex> lock(g_lock);
+            for (auto& p : g_pending) {
+                auto it = g_sockets.find(p.sock);
+                if (it == g_sockets.end() || it->second.s < 0 || it->second.s >= FD_SETSIZE) continue;
+                FD_SET(it->second.s, &set);
+                highest = std::max(highest, it->second.s);
+            }
+        }
+        if (highest < 0) {
+            Sleep(1);
+            continue;
+        }
+#endif
         timeval tv{0, 2000};
-        if (::select(0, &set, nullptr, nullptr, &tv) <= 0) {
+        if (::select(highest + 1, &set, nullptr, nullptr, &tv) <= 0) {
             Sleep(1);
             continue;
         }
@@ -462,11 +480,15 @@ HLE_STDCALL(XNetDnsRelease, 1) {
 static uint32_t AddSocket(SOCKET s, bool udp) {
     u_long on = 1;
     ::ioctlsocket(s, FIONBIO, &on);
+#ifdef _WIN32
     if (udp) {
         BOOL off = FALSE;
         DWORD ret = 0;
         WSAIoctl(s, kUdpConnReset, &off, sizeof(off), nullptr, 0, &ret, nullptr, nullptr);
     }
+#else
+    (void)udp;
+#endif
     std::lock_guard<std::mutex> lock(g_lock);
     uint32_t id = g_next_socket;
     g_next_socket += 4;
@@ -519,7 +541,14 @@ HLE_STDCALL(ioctlsocket, 3) {
 HLE_STDCALL(setsockopt, 5) {
     Socket k = Find(a[0]);
     if (k.s == INVALID_SOCKET) return Fail(WSAENOTSOCK);
-    if (::setsockopt(k.s, int(a[1]), int(a[2]), static_cast<const char*>(HostPtr(a[3])), int(a[4])) == 0) return 0;
+    int level = int(a[1]), option = int(a[2]);
+#ifndef _WIN32
+    if (!WinSockOpt(level, option)) {
+        LOG_FIRST(10, "xnet: setsockopt %X level %X option %X ignored", a[0], a[1], a[2]);
+        return 0;
+    }
+#endif
+    if (::setsockopt(k.s, level, option, static_cast<const char*>(HostPtr(a[3])), int(a[4])) == 0) return 0;
     LOG_FIRST(10, "xnet: setsockopt %X level %X option %X ignored (%d)", a[0], a[1], a[2], WSAGetLastError());
     return 0;
 }
@@ -527,7 +556,11 @@ HLE_STDCALL(getsockopt, 5) {
     Socket k = Find(a[0]);
     if (k.s == INVALID_SOCKET) return Fail(WSAENOTSOCK);
     int len = int(R32(a[4]));
-    if (::getsockopt(k.s, int(a[1]), int(a[2]), static_cast<char*>(HostPtr(a[3])), &len) != 0) return Fail(WSAGetLastError());
+    int level = int(a[1]), option = int(a[2]);
+#ifndef _WIN32
+    if (!WinSockOpt(level, option)) return Fail(WSAENOPROTOOPT);
+#endif
+    if (::getsockopt(k.s, level, option, static_cast<char*>(HostPtr(a[3])), &len) != 0) return Fail(WSAGetLastError());
     W32(a[4], uint32_t(len));
     return 0;
 }

@@ -27,14 +27,29 @@ FetchContent_Declare(SDL3 GIT_REPOSITORY https://github.com/libsdl-org/SDL.git G
 FetchContent_Declare(vulkan_headers GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git GIT_TAG v1.4.304
     GIT_SHALLOW TRUE)
 # DXC as Microsoft releases it: SPIR-V for Vulkan, which the Windows SDK's build leaves out
-FetchContent_Declare(dxc
-    URL https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/dxc_2025_07_14.zip
-    URL_HASH SHA256=9ad895a6b039e3a8f8c22a1009f866800b840a74b50db9218d13319e215ea8a4
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-FetchContent_MakeAvailable(zydis tomlplusplus imgui SDL3 vulkan_headers dxc)
-# the shader compiler the Vulkan renderer runs, dxcompiler.dll and dxil.dll: the release's unless XBE_DXC_DIR says
-if(NOT XBE_DXC_DIR)
-    set(XBE_DXC_DIR ${dxc_SOURCE_DIR}/bin/x64)
+if(WIN32)
+    FetchContent_Declare(dxc
+        URL https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/dxc_2025_07_14.zip
+        URL_HASH SHA256=9ad895a6b039e3a8f8c22a1009f866800b840a74b50db9218d13319e215ea8a4
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(zydis tomlplusplus imgui SDL3 vulkan_headers dxc)
+    # the shader compiler the Vulkan renderer runs, dxcompiler.dll and dxil.dll: the release's unless XBE_DXC_DIR says
+    if(NOT XBE_DXC_DIR)
+        set(XBE_DXC_DIR ${dxc_SOURCE_DIR}/bin/x64)
+    endif()
+else()
+    # local patch, Linux: the same DXC release's libdxcompiler.so, and Microsoft's Direct3D headers for the types the
+    # renderer's shared code is written in (formats, blobs, ComPtr)
+    FetchContent_Declare(dxc
+        URL https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/linux_dxc_2025_07_14.x86_64.tar.gz
+        URL_HASH SHA256=f2213da1fc99dc8778c8823078e16ba97c7f80f86a1d4520ab1adf4b462bc48c
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_Declare(directx_headers GIT_REPOSITORY https://github.com/microsoft/DirectX-Headers.git GIT_TAG v1.616.0
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(zydis tomlplusplus imgui SDL3 vulkan_headers dxc directx_headers)
+    if(NOT XBE_DXC_DIR)
+        set(XBE_DXC_DIR ${dxc_SOURCE_DIR}/lib)
+    endif()
 endif()
 
 # What the game needs to build its code on the player's PC (runtime/app/game_code.cpp), beside the executables: the
@@ -53,11 +68,17 @@ foreach(layout ${XBE_LAYOUTS})
     list(APPEND XBE_COPY_LAYOUTS COMMAND ${CMAKE_COMMAND} -E make_directory ${XBE_COMPILER_DIR}/xdk/${build}
          COMMAND ${CMAKE_COMMAND} -E copy_if_different ${layout} ${XBE_COMPILER_DIR}/xdk/${build})
 endforeach()
+# local patch, Linux: the player's own clang and lld build the code, none is bundled
+if(WIN32)
+    set(XBE_COPY_TOOLCHAIN COMMAND ${CMAKE_COMMAND} -E copy_if_different ${XBE_LLVM_BIN}/clang.exe
+        ${XBE_LLVM_BIN}/lld-link.exe ${XBE_SDK_DIR}/tools/LLVM-LICENSE.txt ${XBE_COMPILER_DIR})
+else()
+    set(XBE_COPY_TOOLCHAIN)
+endif()
 add_custom_target(compiler_files ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory ${XBE_COMPILER_DIR}/config ${XBE_COMPILER_DIR}/include/cpu
             ${XBE_COMPILER_DIR}/include/freestanding
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${XBE_LLVM_BIN}/clang.exe ${XBE_LLVM_BIN}/lld-link.exe
-            ${XBE_SDK_DIR}/tools/LLVM-LICENSE.txt ${XBE_COMPILER_DIR}
+    ${XBE_COPY_TOOLCHAIN}
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${XBE_GAME_CONFIGS} ${XBE_COMPILER_DIR}/config
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${XBE_COMPILER_HEADERS} ${XBE_COMPILER_DIR}/include/cpu
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${XBE_FREESTANDING_HEADERS} ${XBE_COMPILER_DIR}/include/freestanding
@@ -83,12 +104,27 @@ set(XBE_IMGUI_SOURCES
     ${imgui_SOURCE_DIR}/imgui_draw.cpp
     ${imgui_SOURCE_DIR}/imgui_tables.cpp
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp)
+if(WIN32)
+    list(APPEND XBE_IMGUI_SOURCES ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
+        ${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp ${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp)
+endif()
 
 file(GLOB XBE_RUNTIME_SOURCES CONFIGURE_DEPENDS ${XBE_SDK_DIR}/runtime/*/*.cpp)
+# local patch: runtime/linux holds the Linux side of what these files do with Win32 (window, audio output, the game
+# code's build); each platform builds its own
+set(XBE_WINDOWS_ONLY app/main.cpp app/splash.cpp app/handover.cpp app/game_code.cpp app/system_info.cpp
+    audio/xaudio2.cpp gpu/d3d11.cpp gpu/d3d12.cpp)
+if(WIN32)
+    list(FILTER XBE_RUNTIME_SOURCES EXCLUDE REGEX "/runtime/linux/")
+else()
+    foreach(file ${XBE_WINDOWS_ONLY})
+        list(REMOVE_ITEM XBE_RUNTIME_SOURCES ${XBE_SDK_DIR}/runtime/${file})
+    endforeach()
+endif()
+if(NOT WIN32)
+    set_source_files_properties(${XBE_SDK_DIR}/runtime/linux/dxc.cpp PROPERTIES INCLUDE_DIRECTORIES "${dxc_SOURCE_DIR}/include")
+endif()
 # SDL's headers go to the input code alone (it is linked LINK_ONLY)
 set_source_files_properties(${XBE_SDK_DIR}/runtime/core/input.cpp PROPERTIES INCLUDE_DIRECTORIES "${sdl3_SOURCE_DIR}/include")
 
@@ -106,6 +142,10 @@ function(add_xbe_image target xbe config partitions game_dir)
         list(APPEND GEN_SOURCES ${GEN}/x86_recomp.${i}.cpp)
     endforeach()
     file(GLOB configs CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/config/*.toml ${XBE_SDK_DIR}/xdk/*/*.toml)
+    if(NOT WIN32)
+        xbe_image_linux(${target} ${xbe} ${config} ${game_dir})
+        return()
+    endif()
     add_custom_command(
         OUTPUT ${GEN}/codegen.stamp
         BYPRODUCTS ${GEN_SOURCES} ${GEN}/x86_recomp_shared.h ${GEN}/image_symbols.h ${GEN}/hook_exports.h
@@ -154,6 +194,66 @@ function(add_xbe_image target xbe config partitions game_dir)
     target_link_options(${target}_code PRIVATE -fuse-ld=lld -Wl,/noentry,/nodefaultlib,/opt:noicf
         -Wl,/def:${GEN}/exports.def)
     # a stamp from an earlier build on the executable's first start would outrank this DLL
+    add_custom_command(TARGET ${target}_code POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E rm -f $<TARGET_FILE_DIR:${target}_code>/${target}_built.txt)
+endfunction()
+
+# local patch: add_xbe_image on Linux. The image's code goes to lib<target>.so beside the executable, opened at run
+# time (cpu/dispatch.cpp): the executable exports the runtime and its overrides for it (--export-dynamic), and reaches
+# the recompiled bodies it calls through host_imports.cpp, made from the names in imports.def.
+function(xbe_image_linux target xbe config game_dir)
+    set(GEN ${CMAKE_CURRENT_SOURCE_DIR}/generated/${game_dir})
+    add_custom_command(
+        OUTPUT ${GEN}/codegen.stamp
+        BYPRODUCTS ${GEN_SOURCES} ${GEN}/x86_recomp_shared.h ${GEN}/image_symbols.h ${GEN}/hook_exports.h
+                   ${GEN}/exports.def ${GEN}/imports.def
+        COMMAND xbe_recomp config/${config} --xdk ${XBE_SDK_DIR}/xdk
+        COMMAND ${CMAKE_COMMAND} -E touch ${GEN}/codegen.stamp
+        DEPENDS xbe_recomp ${configs} ${CMAKE_CURRENT_SOURCE_DIR}/assets/${xbe}
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMENT "Recompiling ${xbe}"
+        VERBATIM)
+    add_custom_target(recompile_${target} DEPENDS ${GEN}/codegen.stamp)
+    set(HOST_IMPORTS ${CMAKE_CURRENT_BINARY_DIR}/${target}_host_imports.cpp)
+    add_custom_command(
+        OUTPUT ${HOST_IMPORTS}
+        COMMAND ${CMAKE_COMMAND} -DDEF=${GEN}/exports.def -DOUT=${HOST_IMPORTS} -P ${XBE_SDK_DIR}/cmake/HostImports.cmake
+        DEPENDS ${GEN}/codegen.stamp ${XBE_SDK_DIR}/cmake/HostImports.cmake
+        VERBATIM)
+    file(GLOB GAME_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/${game_dir}/*.cpp)
+    set(xbe_file ${CMAKE_CURRENT_SOURCE_DIR}/assets/${xbe})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${xbe_file})
+    file(SHA1 ${xbe_file} xbe_sha1)
+    set(XBE_HASH ${CMAKE_CURRENT_BINARY_DIR}/${target}_xbe.cpp)
+    file(CONFIGURE OUTPUT ${XBE_HASH} CONTENT "extern const char kImageSha1[] = \"${xbe_sha1}\";\n")
+    add_executable(${target} ${XBE_RUNTIME_SOURCES} ${XBE_HOST_SOURCES} ${GAME_SOURCES} ${XBE_IMGUI_SOURCES}
+        ${XBE_HASH} ${HOST_IMPORTS})
+    add_dependencies(${target} recompile_${target} compiler_files)
+    set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${XBE_SDK_DIR}/runtime ${GEN}
+        ${XBE_SDK_DIR}/runtime/linux/include)
+    target_include_directories(${target} SYSTEM PRIVATE ${imgui_SOURCE_DIR} ${sdl3_SOURCE_DIR}/include
+        ${directx_headers_SOURCE_DIR}/include ${directx_headers_SOURCE_DIR}/include/directx
+        ${directx_headers_SOURCE_DIR}/include/wsl/stubs)
+    target_compile_options(${target} PRIVATE -fno-strict-aliasing -fms-extensions -Wno-ignored-attributes
+        -Wno-unknown-pragmas -msse4.1)
+    target_compile_definitions(${target} PRIVATE UNICODE _UNICODE IMGUI_IMPL_VULKAN_NO_PROTOTYPES
+        XBE_TARGET_NAME="${target}")
+    target_link_libraries(${target} PRIVATE tomlplusplus::tomlplusplus Vulkan::Headers SDL3::SDL3-static
+        ${CMAKE_DL_LIBS} pthread)
+    target_link_options(${target} PRIVATE -fuse-ld=lld -g)
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${XBE_DXC_DIR}/libdxcompiler.so $<TARGET_FILE_DIR:${target}>)
+
+    add_library(${target}_code SHARED ${GEN_SOURCES})
+    set_target_properties(${target}_code PROPERTIES OUTPUT_NAME ${target} CXX_EXTENSIONS OFF)
+    set_source_files_properties(${GEN_SOURCES} PROPERTIES GENERATED TRUE)
+    add_dependencies(${target}_code recompile_${target})
+    target_include_directories(${target}_code PRIVATE ${XBE_SDK_DIR}/runtime ${GEN})
+    target_include_directories(${target}_code SYSTEM PRIVATE ${XBE_SDK_DIR}/runtime/cpu/freestanding)
+    target_compile_definitions(${target}_code PRIVATE X86_GAME_CODE)
+    target_compile_options(${target}_code PRIVATE -O2 -march=x86-64-v2 -fno-strict-aliasing -nostdinc -nostdinc++ -w -fPIC)
+    target_link_options(${target}_code PRIVATE -fuse-ld=lld -nostdlib -Wl,--allow-shlib-undefined)
     add_custom_command(TARGET ${target}_code POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E rm -f $<TARGET_FILE_DIR:${target}_code>/${target}_built.txt)
 endfunction()

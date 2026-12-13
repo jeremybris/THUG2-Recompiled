@@ -10,13 +10,43 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <SDL3/SDL_scancode.h>
+
+#include "app/app.h"
+#endif
 
 #include "common/keyboard.h"
 #include "core/input.h"
 
 namespace {
 
+#ifndef _WIN32
+// Linux: the same keys by their Windows codes, read from SDL's keyboard state
+enum {
+    VK_BACK = 0x08, VK_RETURN = 0x0D, VK_SPACE = 0x20, VK_LEFT = 0x25, VK_UP, VK_RIGHT, VK_DOWN,
+    VK_NUMPAD1 = 0x61, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD7, VK_NUMPAD8, VK_NUMPAD9,
+};
+
+bool Down(int vk) {
+    int code = SDL_SCANCODE_UNKNOWN;
+    if (vk >= 'A' && vk <= 'Z') code = SDL_SCANCODE_A + (vk - 'A');
+    else if (vk >= '1' && vk <= '9') code = SDL_SCANCODE_1 + (vk - '1');
+    else if (vk >= VK_NUMPAD1 && vk <= VK_NUMPAD9) code = SDL_SCANCODE_KP_1 + (vk - VK_NUMPAD1);
+    else if (vk == VK_BACK) code = SDL_SCANCODE_BACKSPACE;
+    else if (vk == VK_RETURN) code = SDL_SCANCODE_RETURN;
+    else if (vk == VK_SPACE) code = SDL_SCANCODE_SPACE;
+    else if (vk == VK_LEFT) code = SDL_SCANCODE_LEFT;
+    else if (vk == VK_UP) code = SDL_SCANCODE_UP;
+    else if (vk == VK_RIGHT) code = SDL_SCANCODE_RIGHT;
+    else if (vk == VK_DOWN) code = SDL_SCANCODE_DOWN;
+    return app::KeyDown(code);
+}
+bool Either(int a, int b) { return Down(a) || Down(b); }
+bool Focused() { return true; }  // app::KeyDown reports no key while another window has the keyboard
+#else
 bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 bool Either(int a, int b) { return Down(a) || Down(b); }
 
@@ -28,6 +58,7 @@ bool Focused() {
     GetWindowThreadProcessId(fg, &pid);
     return pid == GetCurrentProcessId();
 }
+#endif
 
 }  // namespace
 

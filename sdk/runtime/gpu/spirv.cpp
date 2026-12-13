@@ -6,10 +6,12 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifdef _WIN32
 // IUnknown and IStream, which a lean windows.h leaves out
 #include <objidl.h>
 #include <d3dcompiler.h>
 #include <dxcapi.h>
+#endif
 #include <wrl/client.h>
 
 #include <cstring>
@@ -19,6 +21,55 @@
 #include "gpu/spirv.h"
 
 using Microsoft::WRL::ComPtr;
+
+#ifndef _WIN32
+#include <atomic>
+#include <vector>
+
+// local patch, Linux: DXC's own headers bring their own Windows types, so the compiler is called from a file of its
+// own (runtime/linux/dxc.cpp) and the bytes are wrapped here
+namespace gpu {
+
+bool DxcSpirv(const std::string& src, const std::string& entry, const std::string& profile, uint32_t textures,
+              uint32_t samplers, std::vector<uint8_t>& code, std::string& errors);
+
+namespace {
+
+class Blob final : public ID3DBlob {
+public:
+    explicit Blob(std::vector<uint8_t> bytes) : bytes_(std::move(bytes)) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void** out) override {
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG left = --refs_;
+        if (!left) delete this;
+        return left;
+    }
+    void* STDMETHODCALLTYPE GetBufferPointer() override { return bytes_.data(); }
+    SIZE_T STDMETHODCALLTYPE GetBufferSize() override { return bytes_.size(); }
+
+private:
+    virtual ~Blob() = default;
+    std::atomic<ULONG> refs_{1};
+    std::vector<uint8_t> bytes_;
+};
+
+}  // namespace
+
+ComPtr<ID3DBlob> CompileSpirv(const std::string& src, const std::string& entry, const std::string& profile,
+                              std::string& errors) {
+    std::vector<uint8_t> code;
+    if (!DxcSpirv(src, entry, profile, kSpirvTextureBinding, kSpirvSamplerBinding, code, errors)) return nullptr;
+    ComPtr<ID3DBlob> blob;
+    blob.Attach(new Blob(std::move(code)));
+    return blob;
+}
+
+}  // namespace gpu
+#else
 
 namespace gpu {
 
@@ -78,3 +129,4 @@ ComPtr<ID3DBlob> CompileSpirv(const std::string& src, const std::string& entry, 
 }
 
 }  // namespace gpu
+#endif
