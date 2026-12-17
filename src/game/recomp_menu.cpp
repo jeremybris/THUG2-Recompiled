@@ -102,6 +102,13 @@ struct Qb {
     Qb& EndIf() { Eol().Op(kEndIf); Patch(); return *this; }
 };
 
+// the menu entries added to the game's menus, in the language the game plays in (it has English, French and German;
+// its fonts have no accented capitals)
+const char* Tr(const char* english, const char* french, const char* german) {
+    uint32_t language = app::ConsoleLanguage();
+    return language == 4 ? french : language == 3 ? german : english;
+}
+
 std::string RowId(int row) { return "recomp_row_" + std::to_string(row); }
 
 // the scripts the options file gains
@@ -112,7 +119,7 @@ std::vector<uint8_t> MenuScripts() {
     q.Call("DestroyScreenElement").Set("id").Name("current_menu_anchor");
     q.EndIf();
     // a scrolling page, as the game's Cheats page is: the rows are more than the screen holds
-    q.Call("make_new_themed_scrolling_menu").Set("title").Str("RECOMP SETTINGS");
+    q.Call("make_new_themed_scrolling_menu").Set("title").Str(Tr("RECOMP SETTINGS", "PARAMETRES RECOMP", "RECOMP EINSTELLUNGEN"));
     q.Set("dims").Pair(600, 237).Set("pos").Pair(229, 80).Set("right_bracket_z").Int(1);
     q.Call("create_helper_text").Op(kOpen).Set("helper_text_elements").Op(kArrayOpen);
     for (const char* text : {"\\b7/\\b4 = Select", "\\m1 = Back", "\\m0 = Change", "\\b6/\\b5 = Adjust"})
@@ -138,9 +145,9 @@ std::vector<uint8_t> MenuScripts() {
         }
         q.Op(kArrayClose).Name("replace_handlers").Op(kClose);
     }
-    q.Call("theme_menu_add_item").Set("text").Str("Default").Set("id").Name("recomp_default_item");
+    q.Call("theme_menu_add_item").Set("text").Str(Tr("Default", "Par defaut", "Standard")).Set("id").Name("recomp_default_item");
     q.Set("pad_choose_script").Name("recomp_default").Name("no_bg").Set("highlight_bar_scale").Pair(2.8f, 0.8f);
-    q.Call("theme_menu_add_item").Set("text").Str("Done").Set("id").Name("menu_done");
+    q.Call("theme_menu_add_item").Set("text").Str(Tr("Done", "Terminer", "Fertig")).Set("id").Name("menu_done");
     q.Set("pad_choose_script").Name("recomp_menu_exit").Name("no_bg").Set("highlight_bar_scale").Pair(2.8f, 0.8f);
     q.Call("finish_themed_scrolling_menu").Set("bg_width").Int(4).Set("time").Float(0.2f);
     q.Finish();
@@ -190,18 +197,18 @@ std::vector<uint8_t> MenuScripts() {
 // the item a menu gains
 std::vector<uint8_t> PauseItem() {
     Qb q;
-    q.Call("add_roundbar_menu_item").Set("text").Str("RECOMP SETTINGS").Set("id").Name("menu_recomp");
+    q.Call("add_roundbar_menu_item").Set("text").Str(Tr("RECOMP SETTINGS", "PARAMETRES RECOMP", "RECOMP EINSTELLUNGEN")).Set("id").Name("menu_recomp");
     q.Set("pad_choose_script").Name("create_recomp_menu");
-    q.Call("add_roundbar_menu_item").Set("text").Str("QUIT GAME").Set("id").Name("menu_recomp_quit");
+    q.Call("add_roundbar_menu_item").Set("text").Str(Tr("QUIT GAME", "QUITTER LE JEU", "SPIEL BEENDEN")).Set("id").Name("menu_recomp_quit");
     q.Set("pad_choose_script").Name("recomp_quit");
     return q.b;
 }
 std::vector<uint8_t> MainMenuItem() {
     Qb q;
-    q.Call("add_roundbar_menu_item").Op(kOpen).Set("text").Str("RECOMP SETTINGS").Set("id").Name("options_recomp");
+    q.Call("add_roundbar_menu_item").Op(kOpen).Set("text").Str(Tr("RECOMP SETTINGS", "PARAMETRES RECOMP", "RECOMP EINSTELLUNGEN")).Set("id").Name("options_recomp");
     q.Set("pad_choose_script").Name("options_menu_exit").Set("pad_choose_params").Op(kOpen);
     q.Set("new_menu_script").Name("create_recomp_menu").Op(kClose).Op(kClose);
-    q.Call("add_roundbar_menu_item").Set("text").Str("QUIT GAME").Set("id").Name("options_recomp_quit");
+    q.Call("add_roundbar_menu_item").Set("text").Str(Tr("QUIT GAME", "QUITTER LE JEU", "SPIEL BEENDEN")).Set("id").Name("options_recomp_quit");
     q.Set("pad_choose_script").Name("recomp_quit");
     return q.b;
 }

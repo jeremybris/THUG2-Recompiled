@@ -23,8 +23,8 @@ namespace {
 
 const char* const kLabels[] = {"Window:", "Resolution:", "Render Scale:", "Aspect Ratio:", "VSync:",
                                "Frame Limit:", "Filtering:", "Audio:",       "Skip Intros:",
-                               "HDR:",         "Paper White:", "Peak Brightness:"};
-constexpr int kHdrRow = 9, kPaperRow = 10, kPeakRow = 11;
+                               "Language:",    "HDR:",       "Paper White:", "Peak Brightness:"};
+constexpr int kLanguageRow = 9, kHdrRow = 10, kPaperRow = 11, kPeakRow = 12;
 constexpr uint32_t kPaperMin = 80, kPaperMax = 500, kPaperStep = 10;   // nits
 constexpr uint32_t kPeakMin = 400, kPeakMax = 4000, kPeakStep = 100;  // nits
 
@@ -108,6 +108,12 @@ std::string Value(int row) {
             return kOutputs[std::min(s.audio_output, 3u)];
         }
         case 8: return game::skip_intros ? "On" : "Off";
+        case kLanguageRow: {
+            // the game reads the console's language once, as it starts
+            const app::Language& picked = app::LanguageOf(s.language);
+            bool playing = (picked.console ? picked.console : 1u) == app::ConsoleLanguage();
+            return std::string(picked.name) + (playing ? "" : " (Restart)");
+        }
         case kHdrRow:
             if (!s.hdr) return "Off";
             return app::hdr_display.load() ? "On" : "On (Windows HDR Is Off)";
@@ -121,7 +127,7 @@ std::string Value(int row) {
     return "";
 }
 
-bool Slider(int row) { return row == kPaperRow || row == kPeakRow; }
+bool Slider(int row) { return row == kLanguageRow || row == kPaperRow || row == kPeakRow; }
 
 void Step(int row, int dir) {
     app::Settings& s = app::Get();
@@ -149,6 +155,13 @@ void Step(int row, int dir) {
             audio::SetOutputMode(s.audio_output);
             break;
         case 8: game::skip_intros = !game::skip_intros; break;
+        case kLanguageRow: {
+            // a list: left and right go through it both ways and wrap
+            const std::vector<app::Language>& list = app::Languages();
+            size_t at = size_t(&app::LanguageOf(s.language) - list.data());
+            s.language = list[(at + (dir < 0 ? list.size() - 1 : 1)) % list.size()].code;
+            break;
+        }
         case kHdrRow: s.hdr = !s.hdr; break;
         case kPaperRow: s.hdr_paper = Slide(s.hdr_paper, dir, kPaperMin, kPaperMax, kPaperStep); break;
         case kPeakRow: s.hdr_peak = Slide(s.hdr_peak, dir, kPeakMin, kPeakMax, kPeakStep); break;
@@ -173,6 +186,7 @@ void Reset() {
     s.hdr = fresh.hdr;
     s.hdr_paper = fresh.hdr_paper;
     s.hdr_peak = fresh.hdr_peak;
+    s.language = app::SystemLanguage();  // as a first start picks it
     game::skip_intros = game::kSkipIntrosDefault;
     audio::SetOutputMode(s.audio_output);
     app::ApplyDisplay();

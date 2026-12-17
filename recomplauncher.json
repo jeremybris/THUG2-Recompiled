@@ -158,6 +158,24 @@
       "defaults": { "audio_output": "0" }
     },
     {
+      "id": "language", "label": "Language", "group": "Game",
+      "help": "The console's language setting, which the game reads as it starts. The game has English, French and German; the other languages are placeholders and play in English. A first start picks your computer's language.",
+      "choices": [
+        { "label": "English", "set": { "language": "'en'" } },
+        { "label": "Chinese", "set": { "language": "'zh'" } },
+        { "label": "Hindi", "set": { "language": "'hi'" } },
+        { "label": "Spanish", "set": { "language": "'es'" } },
+        { "label": "Arabic", "set": { "language": "'ar'" } },
+        { "label": "French", "set": { "language": "'fr'" } },
+        { "label": "Bengali", "set": { "language": "'bn'" } },
+        { "label": "Portuguese", "set": { "language": "'pt'" } },
+        { "label": "Russian", "set": { "language": "'ru'" } },
+        { "label": "Indonesian", "set": { "language": "'id'" } },
+        { "label": "German", "set": { "language": "'de'" } }
+      ],
+      "defaults": { "language": "'en'" }
+    },
+    {
       "id": "skip_intros", "label": "Skip Intros", "group": "Game",
       "help": "Skips the publisher and studio logos and the intro film when the game starts.",
       "choices": [

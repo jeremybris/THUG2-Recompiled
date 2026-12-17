@@ -30,9 +30,19 @@ first run, and **Done** leaves the page.
 | Aspect Ratio | Auto (16:9 on a 3:2 or wider output, else 4:3), 4:3, 16:9; the game widens its view for 16:9 |
 | Frame Limit | 30, 60, 120, Display (the monitor's refresh rate), Off |
 | VSync, Filtering, Audio, Skip Intros | on/off, anisotropy, speaker layout, boot films |
+| Language | English, Chinese, Hindi, Spanish, Arabic, French, Bengali, Portuguese, Russian, Indonesian, German (left/right, or A). See below |
 | HDR | Off, On. HDR10 output; needs Windows HDR switched on for the display and the Direct3D 12 renderer |
 | Paper White | 80 to 500 nits (left/right): how bright SDR white is drawn |
 | Peak Brightness | 400 to 4000 nits (left/right): how bright the strongest highlights get |
+
+**Language** is the console's language setting. An Xbox game asks the console for its language as it starts and
+plays in it when it has it; this game has English, French and German (its `.prx`, `.prf` and `.prd` files), so those
+three work, and the row shows "(Restart)" until the game is started again. The other entries are placeholders and play
+in English: the console itself had numbers for Spanish, Chinese and Portuguese, which are passed on to the game, and
+none for Hindi, Arabic, Bengali, Russian or Indonesian. The list is the ten most spoken languages plus German, which
+the game has. On a first start (a `settings.toml` without `language`) the game takes the computer's language: the
+Windows display language, or `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG` on Linux; after that only the row, or
+**Default**, changes it.
 
 Below Recomp Settings, in the same two options menus (main menu and pause menu), **Quit Game** closes the game at
 once, without a confirmation.

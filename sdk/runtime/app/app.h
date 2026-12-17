@@ -45,7 +45,22 @@ struct Settings {
     uint32_t texture_dump_format = 0;  // 0 PNG, 1 DDS
     uint32_t audio_output = 0;         // audio::kOutputAuto, Stereo, Surround or Mono
     std::string join_ip;                   // co-op: a host past the LAN the system link search also asks
+    // local patch: the console's language setting, a code of Languages(). A settings file without it (a first start)
+    // takes the computer's language.
+    std::string language = "en";
 };
+
+// local patch: the languages offered for the console's language setting. A game reads that setting at its start and
+// plays in the language if it has it, else in its own default.
+struct Language {
+    const char* code;  // ISO 639-1, the settings file's value
+    const char* name;
+    uint32_t console;  // the console's number for it (XC_LANGUAGE); 0: the console has none, it reports English
+};
+const std::vector<Language>& Languages();
+const Language& LanguageOf(const std::string& code);  // English for a code not in the list
+std::string SystemLanguage();  // the code of the language this computer is set to, "en" when it is not in the list
+uint32_t ConsoleLanguage();    // XC_LANGUAGE as this run reports it: the setting as it was when the game first asked
 
 Settings& Get();
 void Load();

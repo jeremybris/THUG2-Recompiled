@@ -8,6 +8,9 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <cwctype>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -58,13 +61,65 @@ Settings& Get() {
     return s;
 }
 
+// local patch: the ten most spoken languages (Ethnologue, total speakers) and German. The console knows English,
+// Japanese, German, French, Spanish, Italian, Korean, Chinese and Portuguese as 1 to 9.
+const std::vector<Language>& Languages() {
+    static const std::vector<Language> list = {
+        {"en", "English", 1},  {"zh", "Chinese", 8},    {"hi", "Hindi", 0},   {"es", "Spanish", 5},
+        {"ar", "Arabic", 0},   {"fr", "French", 4},     {"bn", "Bengali", 0}, {"pt", "Portuguese", 9},
+        {"ru", "Russian", 0},  {"id", "Indonesian", 0}, {"de", "German", 3},
+    };
+    return list;
+}
+
+const Language& LanguageOf(const std::string& code) {
+    for (const Language& l : Languages())
+        if (code == l.code) return l;
+    return Languages().front();
+}
+
+std::string SystemLanguage() {
+    std::string code;
+#ifdef _WIN32
+    wchar_t name[LOCALE_NAME_MAX_LENGTH] = {};
+    ULONG count = 0, size = 0;
+    // the display language the user picked, before the regional format's
+    std::vector<wchar_t> preferred;
+    if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, nullptr, &size) && size) {
+        preferred.resize(size);
+        if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, preferred.data(), &size) && count)
+            wcsncpy_s(name, preferred.data(), _TRUNCATE);
+    }
+    if (!name[0]) GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH);
+    for (const wchar_t* c = name; *c && *c != L'-' && *c != L'_'; c++) code += char(towlower(*c));
+#else
+    // as gettext reads them: LANGUAGE's first entry, then LC_ALL, LC_MESSAGES, LANG
+    const char* name = nullptr;
+    for (const char* var : {"LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"}) {
+        name = std::getenv(var);
+        if (name && *name) break;
+    }
+    for (const char* c = name ? name : ""; *c && *c != '_' && *c != '.' && *c != ':' && *c != '@' && *c != '-'; c++)
+        code += char(std::tolower(static_cast<unsigned char>(*c)));
+#endif
+    return LanguageOf(code).code;
+}
+
+uint32_t ConsoleLanguage() {
+    static const uint32_t language = [] {
+        const Language& l = LanguageOf(Get().language);
+        LOGR("Console language: %s%s", l.name, l.console ? "" : " (the console has none, reported as English)");
+        return l.console ? l.console : 1u;
+    }();
+    return language;
+}
+
 void Load() {
     Settings& s = Get();
     toml::table t;
     try {
         t = toml::parse_file(File().string());
     } catch (...) {
-        return;
     }
     std::string mode = t["display_mode"].value_or(std::string(kModes[uint32_t(s.display_mode)]));
     for (uint32_t i = 0; i < 3; i++)
@@ -84,6 +139,10 @@ void Load() {
     s.dump_textures = t["dump_textures"].value_or(s.dump_textures);
     s.texture_dump_format = std::min(t["texture_dump_format"].value_or(s.texture_dump_format), 1u);
     s.join_ip = t["join_ip"].value_or(s.join_ip);
+    // local patch: a first start, or a settings file from before the language setting, takes the computer's language
+    // and keeps it from then on
+    bool pick_language = !t["language"].is_string();
+    s.language = pick_language ? SystemLanguage() : LanguageOf(t["language"].value_or(std::string())).code;
     s.audio_output = std::min(t["audio_output"].value_or(s.audio_output), audio::kOutputMono);
     for (const Option& o : kGame.options) {
         if (o.flag) *o.flag = t[o.key].value_or(*o.flag);
@@ -91,6 +150,7 @@ void Load() {
     }
     if (kGame.load) kGame.load(&t);
     audio::SetOutputMode(s.audio_output);
+    if (pick_language) Save();
 }
 
 namespace {
@@ -113,7 +173,8 @@ toml::table Table() {
                   {"dump_textures", s.dump_textures},
                   {"texture_dump_format", int64_t(s.texture_dump_format)},
                   {"join_ip", s.join_ip},
-                  {"audio_output", int64_t(s.audio_output)}};
+                  {"audio_output", int64_t(s.audio_output)},
+                  {"language", s.language}};
     for (const Option& o : kGame.options) {
         if (o.flag) t.insert(o.key, *o.flag);
         else t.insert(o.key, int64_t(*o.value));
