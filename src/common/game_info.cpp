@@ -1,7 +1,26 @@
+#include <string>
+
 #include "app/app.h"
+#include "common/cheats.h"
 #include "common/debug_dump.h"
 #include "common/keyboard.h"
 #include "common/options.h"
+
+namespace {
+
+// the port's settings in the settings file: skip_intros, and cheat_<key> for each cheat switch
+std::vector<app::Option> Options() {
+    static std::vector<std::string> keys;
+    std::vector<app::Option> options{{"skip_intros", &game::skip_intros, nullptr}};
+    keys.reserve(cheats::All().size());
+    for (cheats::Cheat& c : cheats::All()) {
+        keys.push_back(std::string("cheat_") + c.key);
+        options.push_back({keys.back().c_str(), &c.on, nullptr});
+    }
+    return options;
+}
+
+}  // namespace
 
 // what the runtime asks of the game; strings must be set, hooks may stay null
 const app::GameInfo app::kGame = {
@@ -13,7 +32,7 @@ const app::GameInfo app::kGame = {
     .splash = L"splash",                  // optional splash.png or splash.bmp beside the exe
     .missing = L"Put the game in the assets folder: its disc image (.iso), or default.xbe with its folders beside it.",
     .images = {{"default.xbe", "THUG2"}},  // each recompiled xbe and its exe, for title launches
-    .options = {{"skip_intros", &game::skip_intros, nullptr}},  // game settings kept in the settings file
+    .options = Options(),                 // game settings kept in the settings file
     .load = nullptr,                      // reads more from the settings file's toml::table
     .save = nullptr,                      // writes more into it
     .init = nullptr,                      // after the settings load, before the window and boot

@@ -47,6 +47,26 @@ Windows display language, or `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG` on Linu
 Below Recomp Settings, in the same two options menus (main menu and pause menu), **Quit Game** closes the game at
 once, without a confirmation.
 
+### Cheats
+
+**Cheat Codes** in the main menu's Game Options no longer asks for a code: it opens a page with a switch for each
+cheat of the Xbox game's code table, all off at first. The pause menu's Game Options has the same page.
+
+| Switch | While it is on |
+|---|---|
+| All Levels | every level can be chosen |
+| All Movies | every film in Game Movies can be played |
+| Always Special, Perfect Rail, Perfect Skitch, Perfect Manual, Moon Gravity | the gameplay cheat is active |
+| Natas Kaupas, Nigel Beaverhausen, Paulie Ryan, Phil Margera, Shrek, Soldier, The Hand, Steve-O, Jesse James, THPS Tony Hawk | the skater can be picked |
+| Story Skaters | the six skaters met in Story Mode can be picked |
+| Pedestrians 1 to 8 | that group of pedestrians can be picked as skaters |
+
+A code used to write its unlocks into the career, and so into the next save, for good. A switch writes nothing:
+while it is on the game is told that the cheat's flags are set, and turning it off gives back exactly what the
+career had earned. The switches are kept in `settings.toml` (`cheat_...`), and **Default** in Recomp Settings turns
+them all off. All Levels does not open Story Mode's chapters, which the code did by rewriting the story's progress.
+The names of the cheats are in English in the French and German game.
+
 Known problems:
 - The game was made to run at 60 fps. Above that its frame timer is corrected so it plays at normal speed
   (measured at 120 fps), but physics and animation at the smaller time steps have had little play testing.

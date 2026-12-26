@@ -14,6 +14,7 @@
 
 #include "app/app.h"
 #include "audio/audio.h"
+#include "common/cheats.h"
 #include "common/options.h"
 #include "common/recomp_menu.h"
 
@@ -188,6 +189,7 @@ void Reset() {
     s.hdr_peak = fresh.hdr_peak;
     s.language = app::SystemLanguage();  // as a first start picks it
     game::skip_intros = game::kSkipIntrosDefault;
+    cheats::AllOff();
     audio::SetOutputMode(s.audio_output);
     app::ApplyDisplay();
     app::Save();

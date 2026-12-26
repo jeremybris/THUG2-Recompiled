@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "common/cheats.h"
 #include "common/options.h"
 #include "core/log.h"
 #include "xdk/hle.h"
@@ -89,4 +90,34 @@ X86_FUNC(sub_00135840) {
         else W32(score + kSpecial, uint32_t(special + 1));
     }
     __imp__sub_00135840(ctx, base);
+}
+
+// The career's flags (unlocked levels, skaters and films, the cheats that are on) are read in two places: by number,
+// for the scripts' GetGlobalFlag, and by the name of the script global that holds the number, for the game's own
+// code. Both answer yes for the flags of a cheat that is on in the Cheats page; the career itself is not written.
+// Thiscall, the career in ecx, one argument.
+X86_EXTERN_FUNC(__imp__sub_00153490);
+X86_FUNC(sub_00153490) {
+    uint32_t index = R32(ctx.esp + 4);
+    __imp__sub_00153490(ctx, base);
+    if (cheats::Forced(index)) ctx.eax = (ctx.eax & ~0xFFu) | 1;
+}
+X86_EXTERN_FUNC(__imp__sub_00153D50);
+X86_FUNC(sub_00153D50) {
+    constexpr uint32_t kLastAnswer = 0x399E3D;  // byte: the game keeps the answer here as well
+    uint32_t name = R32(ctx.esp + 4);
+    __imp__sub_00153D50(ctx, base);
+    if (cheats::ForcedByName(name)) {
+        ctx.eax = (ctx.eax & ~0xFFu) | 1;
+        *static_cast<uint8_t*>(HostPtr(kLastAnswer)) = 1;
+    }
+}
+
+// Setting a flag by number. The game sets a gameplay cheat's flag itself whenever it finds the cheat on (Always
+// Special does, each frame): with the cheat on from the Cheats page that would leave it on in the career, and in
+// the next save, after the page turns it off.
+X86_EXTERN_FUNC(__imp__sub_00153430);
+X86_FUNC(sub_00153430) {
+    if (cheats::KeptClear(R32(ctx.esp + 4))) return Return(ctx, 0, 1);
+    __imp__sub_00153430(ctx, base);
 }

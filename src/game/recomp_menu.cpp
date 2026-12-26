@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "app/app.h"
+#include "common/cheats.h"
 #include "common/recomp_menu.h"
 #include "core/log.h"
 #include "kernel/memory.h"
@@ -110,6 +111,13 @@ const char* Tr(const char* english, const char* french, const char* german) {
 }
 
 std::string RowId(int row) { return "recomp_row_" + std::to_string(row); }
+std::string CheatId(int cheat) { return "recomp_cheat_" + std::to_string(cheat); }
+const char* CheatsTitle() { return Tr("CHEATS", "CODES", "CHEATS"); }
+const char* CheatValue(int cheat) {
+    const std::vector<cheats::Cheat>& all = cheats::All();
+    bool on = cheat >= 0 && cheat < int(all.size()) && all[cheat].on;
+    return on ? Tr("On", "Oui", "An") : Tr("Off", "Non", "Aus");
+}
 
 // the scripts the options file gains
 std::vector<uint8_t> MenuScripts() {
@@ -181,6 +189,42 @@ std::vector<uint8_t> MenuScripts() {
     q.EndIf();
     q.Finish();
 
+    // The Cheats page, in place of the game's code entry screen: a row for each cheat, On or Off
+    q.Begin("create_recomp_cheats_menu");
+    q.If().Name("ScreenElementExists").Set("id").Name("current_menu_anchor");
+    q.Call("DestroyScreenElement").Set("id").Name("current_menu_anchor");
+    q.EndIf();
+    q.Call("make_new_themed_scrolling_menu").Set("title").Str(CheatsTitle());
+    q.Set("dims").Pair(600, 237).Set("pos").Pair(229, 80).Set("right_bracket_z").Int(1);
+    q.Call("create_helper_text").Op(kOpen).Set("helper_text_elements").Op(kArrayOpen);
+    for (const char* text : {"\\b7/\\b4 = Select", "\\m1 = Back", "\\m0 = Toggle"})
+        q.Op(kOpen).Set("text").Str(text).Op(kClose);
+    q.Op(kArrayClose).Op(kClose);
+    q.Call("SetScreenElementProps").Op(kOpen).Set("id").Name("sub_menu").Set("event_handlers").Op(kArrayOpen);
+    q.Op(kOpen).Name("pad_back").Name("generic_menu_pad_back").Set("params").Op(kOpen);
+    q.Set("callback").Name("recomp_menu_exit").Op(kClose).Op(kClose).Op(kArrayClose).Name("replace_handlers").Op(kClose);
+    for (int cheat = 0; cheat < int(cheats::All().size()); cheat++) {
+        const cheats::Cheat& c = cheats::All()[cheat];
+        std::string id = CheatId(cheat);
+        q.Call("PrintMemInfo").Set("recomp_cheat_get").Int(cheat);
+        q.Call("theme_menu_add_item").Op(kOpen).Set("text").Str(Tr(c.english, c.french, c.german));
+        q.Set("extra_text").Arg("recomp_text").Set("id").Name(id.c_str());
+        q.Name("no_bg").Set("highlight_bar_scale").Pair(2.8f, 0.8f);
+        q.Set("pad_choose_script").Name("recomp_cheat_step").Set("pad_choose_params").Op(kOpen);
+        q.Set("cheat").Int(cheat).Set("id").Name(id.c_str()).Op(kClose).Op(kClose);
+    }
+    q.Call("theme_menu_add_item").Set("text").Str(Tr("Done", "Terminer", "Fertig")).Set("id").Name("menu_done");
+    q.Set("pad_choose_script").Name("recomp_menu_exit").Name("no_bg").Set("highlight_bar_scale").Pair(2.8f, 0.8f);
+    q.Call("finish_themed_scrolling_menu").Set("bg_width").Int(4).Set("time").Float(0.2f);
+    q.Finish();
+
+    // a chosen cheat: switched, the new state shown in the row's value text
+    q.Begin("recomp_cheat_step");
+    q.Call("PrintMemInfo").Set("recomp_cheat_step").Arg("cheat");
+    q.Call("SetScreenElementProps").Set("id").Op(kOpen).Arg("id").Set("child").Int(3).Op(kClose);
+    q.Set("text").Arg("recomp_text");
+    q.Finish();
+
     // Quit Game: closes the window as its close button does
     q.Begin("recomp_quit");
     q.Call("PrintMemInfo").Set("recomp_quit").Int(1);
@@ -199,6 +243,8 @@ std::vector<uint8_t> PauseItem() {
     Qb q;
     q.Call("add_roundbar_menu_item").Set("text").Str(Tr("RECOMP SETTINGS", "PARAMETRES RECOMP", "RECOMP EINSTELLUNGEN")).Set("id").Name("menu_recomp");
     q.Set("pad_choose_script").Name("create_recomp_menu");
+    q.Call("add_roundbar_menu_item").Set("text").Str(Tr("CHEAT CODES", "CODES DE TRICHE", "CHEAT-CODES")).Set("id").Name("menu_recomp_cheats");
+    q.Set("pad_choose_script").Name("create_recomp_cheats_menu");
     q.Call("add_roundbar_menu_item").Set("text").Str(Tr("QUIT GAME", "QUITTER LE JEU", "SPIEL BEENDEN")).Set("id").Name("menu_recomp_quit");
     q.Set("pad_choose_script").Name("recomp_quit");
     return q.b;
@@ -256,6 +302,34 @@ std::vector<uint8_t> Patched(const uint8_t* qb, uint32_t anchor, const std::vect
     return out;
 }
 
+// The main menu's two Cheat Codes entries open the on-screen keyboard, which hands the typed code to
+// check_cheat_from_keyboard. They open the Cheats page instead: in each, the keyboard's name gives way to the page's.
+// The number of entries changed.
+int OpenCheatsPage(std::vector<uint8_t>& qb) {
+    const uint32_t keyboard = Crc("create_onscreen_keyboard"), check = Crc("check_cheat_from_keyboard");
+    const uint32_t page = Crc("create_recomp_cheats_menu");
+    size_t p = 0, last_keyboard = 0;
+    int changed = 0;
+    while (p < qb.size()) {
+        uint8_t t = qb[p];
+        if (t == kEnd || t == kNameTable) break;
+        if (t == kName) {
+            uint32_t name;
+            std::memcpy(&name, &qb[p + 1], 4);
+            if (name == keyboard) last_keyboard = p;
+            if (name == check && last_keyboard) {
+                std::memcpy(&qb[last_keyboard + 1], &page, 4);
+                last_keyboard = 0;
+                changed++;
+            }
+        }
+        size_t n = TokenSize(&qb[p]);
+        if (!n) break;
+        p += n;
+    }
+    return changed;
+}
+
 bool EndsWith(const std::string& s, const char* tail) {
     size_t n = std::strlen(tail);
     return s.size() >= n && s.compare(s.size() - n, n, tail) == 0;
@@ -297,6 +371,8 @@ X86_FUNC(sub_0003AE00) {
             if (out.empty()) {
                 LOGE("recomp menu: %s does not read as expected, left as it is", name.c_str());
             } else {
+                if (main_menu && OpenCheatsPage(out) != 2)
+                    LOGE("recomp menu: the Cheat Codes entries of %s do not read as expected", name.c_str());
                 copy = mem::AllocSystem(uint32_t(out.size()));
                 std::memcpy(HostPtr(copy), out.data(), out.size());
                 LOGR("recomp menu: added to %s", name.c_str());
@@ -324,6 +400,21 @@ X86_FUNC(sub_000A07A0) {
             }
             std::string text = recomp::Value(value);
             std::memcpy(HostPtr(Scratch() + 16), text.c_str(), text.size() + 1);
+            uint32_t ecx = ctx.ecx;
+            ctx.ecx = R32(script + kScriptParams);
+            CallGuest(ctx, kStructAddString, {Crc("recomp_text"), Scratch() + 16});
+            ctx.ecx = ecx;
+            return Return(ctx, 1, 0);
+        }
+        bool cheat_get = GetInteger(ctx, params, Crc("recomp_cheat_get"), value);
+        bool cheat_step = !cheat_get && GetInteger(ctx, params, Crc("recomp_cheat_step"), value);
+        if (cheat_get || cheat_step) {
+            if (cheat_step) {
+                cheats::Toggle(value);
+                LOGR("recomp menu: cheat %d %s", value, CheatValue(value));
+            }
+            const char* text = CheatValue(value);
+            std::memcpy(HostPtr(Scratch() + 16), text, std::strlen(text) + 1);
             uint32_t ecx = ctx.ecx;
             ctx.ecx = R32(script + kScriptParams);
             CallGuest(ctx, kStructAddString, {Crc("recomp_text"), Scratch() + 16});
