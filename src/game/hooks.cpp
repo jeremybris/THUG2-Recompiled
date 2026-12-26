@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "common/options.h"
@@ -62,4 +63,30 @@ X86_FUNC(sub_001BF8C0) {
     float f = float(ratio);
     std::memcpy(HostPtr(kFrameRatio), &f, sizeof(f));
     std::memcpy(HostPtr(kFrameRatioDouble), &ratio, sizeof(ratio));
+}
+
+// The score's per-frame update (thiscall, the score object in ecx). The special meter is a whole number, 3000 when
+// full, and each frame it becomes the whole part of itself minus a small share of the frame's length: one point a
+// frame whatever the frame took, which is 60 points a second on the console. Above 60 fps it emptied faster in
+// proportion. Here it loses a point for each sixtieth of a second: on the frames in between, the meter goes in one
+// higher, so that the game's own step leaves it where it was. The rest of the update runs every frame as before.
+X86_EXTERN_FUNC(__imp__sub_00135840);
+X86_FUNC(sub_00135840) {
+    constexpr uint32_t kFrameRatio = 0x3A0AA8;  // float, below 1.0 only from the frame timer hook above
+    constexpr uint32_t kSpecial = 0x70;         // int
+    // by score object: blanks passed since its last point. Kept across frames of a whole blank or more, which take
+    // their point as the game does: at a steady 60 fps the measured ratio is just under 1 on many frames.
+    static std::unordered_map<uint32_t, float> owed;
+
+    uint32_t score = ctx.ecx;
+    float ratio;
+    std::memcpy(&ratio, HostPtr(kFrameRatio), sizeof(ratio));
+    int32_t special = int32_t(R32(score + kSpecial));
+    if (ratio < 1.0f && ratio > 0.0f && special > 0) {
+        float& blanks = owed[score];
+        blanks += ratio;
+        if (blanks >= 1.0f) blanks -= 1.0f;
+        else W32(score + kSpecial, uint32_t(special + 1));
+    }
+    __imp__sub_00135840(ctx, base);
 }

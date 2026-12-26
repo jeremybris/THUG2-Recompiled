@@ -50,6 +50,9 @@ once, without a confirmation.
 Known problems:
 - The game was made to run at 60 fps. Above that its frame timer is corrected so it plays at normal speed
   (measured at 120 fps), but physics and animation at the smaller time steps have had little play testing.
+  The SPECIAL meter, which the game empties by one point a frame, is corrected to empty by one point each 1/60 second
+  (measured at 60, 120 and about 1000 fps). Other things the game counts in frames may still run fast: please
+  report them.
 - Only main menu -> Story -> Training and Free Skate -> Training have been run, and one save made. Everything else
   is untested: other levels, loading a save, create-a-skater, music playback, split screen, System Link.
 
